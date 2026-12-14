@@ -1,10 +1,25 @@
 # Working on aii-software
 
-Read repository inputs as data. Keep discovery offline, proposals opt-in and immutable evidence untouched. Exercise invalid and stale input as well as the happy path.
+## Preserve review boundaries
 
-## Check a change
+- [inventory.py](src/aii_software/inventory.py) reads committed Git objects and compares declarations with nearby locks. Keep fixture mode distinct. Scan explicit roots without importing projects, evaluating manifests or fetching releases.
+- [manifests.py](src/aii_software/manifests.py) owns format support. Add parser cases for an ordinary manifest, malformed data and partial coverage. Document the measured subset in the [report reference](docs/report.md).
+- [catalog.py](src/aii_software/catalog.py) evaluates curated versions. Keep observed pin differences separate from release candidates. Preserve nested evidence and conditional requirements without suggesting edits to them.
+- [propose.py](src/aii_software/propose.py) emits a diff only. Use real temporary Git repositories to check committed, staged and working bytes. Test stale digests, duplicate normalized names and competing inputs including untracked locks.
 
-Use Python 3.11 and 3.15. Run these commands at the repository root with uv.
+## Review the command boundary
+
+Run the [offline scan](README.md#read-a-first-report) and the [standalone example](README.md#check-a-proposal-without-changing-a-project). Preserve stdout for JSON or a unified diff. A refusal should return status 2 without printing source contents. No generated patch may modify a checkout.
+
+```sh
+uv run --frozen pytest -q tests/test_propose.py
+```
+
+Before publishing a report, review the scope for private repository names, paths and release information. Apply the [two-environment protocol](docs/advancement.md) to dependency updates in this tool too.
+
+## Run the full checks
+
+Run from the checkout root with uv. Repeat with Python 3.11 and 3.15 using separate project environments. The [verification workflow](.github/workflows/verify.yml) defines the matrix.
 
 ```sh
 uv lock --check
@@ -16,4 +31,4 @@ uv run --frozen pytest --cov=aii_software --cov-fail-under=75 --durations=5
 uv build --wheel
 ```
 
-Keep the CLI examples runnable offline once installed. Add a regression test for each behavior change. Keep generated reports outside the source tree. Review each dependency change against the locked baseline, run both interpreter versions, then compare representative outputs. A dependency proposal alone cannot establish scientific equivalence.
+Add a regression test for each behavior change. Keep the examples runnable offline after installation. Compare a dependency update with the locked baseline on both interpreters and retain the commands, versions and observed changes.
