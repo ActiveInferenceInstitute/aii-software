@@ -78,6 +78,11 @@ a report with differences. Exit 2 means the comparison could not be
 established. The [wheel comparison guide](docs/wheel.md) explains profile
 names, restrictions and how to compare two editions.
 
+Add `--package aii_software` to the wheel command to compare the
+[Python implementation](docs/wheel.md#did-the-implementation-change-while-the-dependencies-stayed-the-same)
+with the same commit. Two wheels can have identical requirements and
+contain different code.
+
 ## Check a proposal without changing a project
 
 This example copies **only** the pin into a temporary Git repository. It
