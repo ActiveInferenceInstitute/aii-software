@@ -9,7 +9,7 @@ has five fields.
 | `catalog_sha256` | SHA-256 of the original catalog bytes, or null |
 | `repositories` | Explicit checkout names, commit IDs and manifest records |
 | `observed_pin_divergence` | Package → observed version → sorted repository names for distinct root pins across at least two projects |
-| `summary` | Counts by file status, ecosystem, record kind, patch candidate and comparable lock outcome |
+| `summary` | Counts by file status, ecosystem, record kind, review reason, patch candidate and comparable lock outcome |
 
 Repository names come from directory basenames. Duplicate names fail the
 request. Use locally available Git checkouts that you trust. Each checkout
@@ -36,9 +36,51 @@ Other file formats are outside coverage. A repository without a recognized
 manifest still appears in the inventory.
 
 Python rows preserve a one-based line number or a group and zero-based list
-index. Names are normalized. Direct URLs, include directives, hash blocks,
-group inclusions and environment markers are never resolved. Project names,
-paths, labels and package metadata can be private. Review them before sharing.
+index. Python package names are normalized. Project names, paths, labels
+and package metadata can be private. Review them before sharing.
+
+## Read a hashed requirement
+
+A `hashed-pin` records one declared artifact digest on a single line in a
+requirements or constraints file. The accepted subset is a bare package
+name, an exact three-part decimal release without leading zeroes, whitespace
+and exactly one `--hash=sha256:` option with 64 hexadecimal digits. An
+ordinary trailing comment is allowed. For example, this synthetic entry
+
+```text
+Example_Pkg==2.2.0 --hash=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+```
+
+produces a record named `example-pkg` with `version` equal to `2.2.0`. The
+record's `sha256` stores the declared digest in lowercase. The file's
+`sha256` separately identifies the scanned bytes. Obtaining and checking
+the actual artifact requires independent verification. The scanner cannot
+determine whether it is a wheel or a source distribution.
+
+Multiline hashes, multiple digests, extras, markers and other options on a
+hashed requirement remain partial. Hashed pins stay outside ordinary pin
+divergence, catalog matching, lock comparisons and patch generation. A
+version change would require a new review of the paired artifact digest.
+
+## Follow partial records
+
+`summary.review_reasons` counts **records**. A partial file can contribute
+more than one reason. Use a row's `reason` and location to inspect the
+committed source. Files marked `invalid`, `nonregular` or `oversized` have
+no records and must be checked separately via `summary.file_status`.
+
+| Reason | Evidence and follow-up |
+| --- | --- |
+| `direct-reference` | A named Python source reference preserves the normalized name and whether a marker is present. Inspect the native revision and conditions. |
+| `missing-version` | The lock row retains a recognized package name. The version remains unknown. |
+| `requirements-include`, `constraints-include`, `editable` | Inspect the target in the original environment. The scanner never follows these directives. |
+| `continuation`, `unsupported-requirement` | Reconstruct the complete input using the native installer. |
+| `dynamic`, `nonstring-requirement`, `poetry-declarations` | Check the build backend and group definitions. |
+| `cargo-workspace-or-target`, `unsupported-format` | Inspect workspace inheritance, conditional builds or the unparsed lock format. |
+| `lock-name`, `lock-version`, `toolchain-format` | Review the native lock or toolchain declaration. |
+
+Reason codes carry no source URLs, marker expressions, include targets or
+raw parser diagnostics. No dependencies are installed or resolved.
 
 ## Interpreting comparisons
 

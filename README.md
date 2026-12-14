@@ -41,7 +41,8 @@ uv run --frozen aii-software scan ../fep_formal ../Generalized_Notation_Notation
 ```
 
 1. Inspect `summary.file_status` and `repositories_without_manifests`.
-   A successful scan can contain partial or invalid inputs.
+   Check [`summary.review_reasons`](docs/report.md#follow-partial-records)
+   for unresolved records. A successful scan can contain partial or invalid inputs.
 2. Follow a record back to its committed HEAD, file path and SHA-256.
    Untracked files and working edits are excluded. The lock comparison
    uses declarations beside the lock.
@@ -51,7 +52,9 @@ uv run --frozen aii-software scan ../fep_formal ../Generalized_Notation_Notation
    releases. Retain `catalog_sha256` with the report. No live index is queried.
 
 The [report reference](docs/report.md) describes Python, Node, Julia,
-Lean and Rust coverage. Patch generation is specific to Python.
+Lean and Rust coverage. [Hashed requirements](docs/report.md#read-a-hashed-requirement)
+preserve a declared artifact digest for review. Patch generation is limited to
+standalone Python pins without such a digest.
 
 ## Check a proposal without changing a project
 
