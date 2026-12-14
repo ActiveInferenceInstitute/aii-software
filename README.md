@@ -54,7 +54,10 @@ uv run --frozen aii-software scan ../fep_formal ../Generalized_Notation_Notation
    releases. Retain `catalog_sha256` with the report. No live index is queried.
 
 The [report reference](docs/report.md) describes Python, Node, Julia,
-Lean and Rust coverage. [Hashed requirements](docs/report.md#read-a-hashed-requirement)
+Lean, Rust and [container declarations](docs/report.md#trace-a-container-declaration).
+Use the container rows to distinguish external bases from reused build
+stages and to identify services that declare both an image and a build.
+Check deployed image digests separately. [Hashed requirements](docs/report.md#read-a-hashed-requirement)
 preserve a declared artifact digest for review. Patch generation is limited to
 standalone Python pins without such a digest.
 
