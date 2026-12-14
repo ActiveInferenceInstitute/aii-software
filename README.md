@@ -45,7 +45,9 @@ uv run --frozen aii-software scan ../fep_formal ../Generalized_Notation_Notation
    for unresolved records. A successful scan can contain partial or invalid inputs.
 2. Follow a record back to its committed HEAD, file path and SHA-256.
    Untracked files and working edits are excluded. The lock comparison
-   uses declarations beside the lock.
+   uses declarations beside the lock. For direct Git and wheel references,
+   [check the source comparison](docs/report.md#check-a-direct-source)
+   separately from the version comparison.
 3. Inspect `observed_pin_divergence` for differing unconditional Python
    pins across projects. Distinct runtimes may legitimately need them.
 4. Supply `--catalog PATH` for candidate comparisons against curated stable

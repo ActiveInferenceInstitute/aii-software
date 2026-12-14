@@ -8,6 +8,8 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
+from .source_pins import declared_pin
+
 Catalog = dict[str, list[Version]]
 
 
@@ -74,6 +76,7 @@ def describe(req: Requirement, catalog: Catalog) -> dict:
             "name": name,
             "conditional": bool(req.marker),
             "reason": "direct-reference",
+            **declared_pin(req.url),
         }
     spec = req.specifier
     pin = next(iter(spec)) if len(spec) == 1 else None

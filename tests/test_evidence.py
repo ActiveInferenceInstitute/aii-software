@@ -1,7 +1,6 @@
 """Keep unresolved inputs visible without turning them into eligible pins."""
 
 import json
-import subprocess
 from hashlib import sha256
 
 import pytest
@@ -40,22 +39,9 @@ def test_hashed_pin_is_an_observation_only(tmp_path):
     ]
 
 
-def commit_manifest(root, path, data):
-    file = root / path
-    file.parent.mkdir(exist_ok=True)
-    file.write_bytes(data)
-    for args in (
-        ["init", "-q"],
-        ["add", path],
-        ["-c", "user.name=Example", "-c", "user.email=e@example.org", "commit", "-qm", "Record"],
-    ):
-        subprocess.run(["git", "-C", root, *args], check=True, capture_output=True)
-    return file
-
-
-def test_standalone_hashed_pin_cannot_be_rewritten(tmp_path):
+def test_standalone_hashed_pin_cannot_be_rewritten(tmp_path, commit_manifest):
     data = (HASHED + "\n").encode()
-    file = commit_manifest(tmp_path, "requirements.txt", data)
+    file = commit_manifest("requirements.txt", data)
     with pytest.raises(ProposalError, match="only simple"):
         propose(tmp_path, file.name, "example-pkg", sha256(data).hexdigest(), CATALOG)
     assert file.read_bytes() == data
@@ -162,9 +148,9 @@ def test_unsupported_structures_keep_partial_status(filename, source, reason):
     assert "private" not in json.dumps(rows)
 
 
-def test_git_snapshot_preserves_nested_evidence(tmp_path):
+def test_git_snapshot_preserves_nested_evidence(tmp_path, commit_manifest):
     source = (HASHED + "\n-r private/path.txt\n").encode()
-    manifest = commit_manifest(tmp_path, "env/requirements-wheels.txt", source)
+    manifest = commit_manifest("env/requirements-wheels.txt", source)
     manifest.write_text("other==1.0.0\n")
     result = report([tmp_path], CATALOG, None, False)
     [file] = result["repositories"][0]["files"]
