@@ -1,0 +1,161 @@
+"""Read historical evidence without changing checkouts or accepting incomplete reports."""
+
+import json
+import subprocess
+from hashlib import sha256
+
+import pytest
+
+from aii_software.cli import main
+
+
+def git(root, *args):
+    return subprocess.check_output(["git", "-C", root, *args]).decode().strip()
+
+
+def head(root):
+    return git(root, "rev-parse", "HEAD")
+
+
+def compare(root, previous, capsys, expected=0, *more):
+    assert main(["compare", str(root), "--before", previous, *more]) == expected
+    capture = capsys.readouterr()
+    assert not capture.err
+    return json.loads(capture.out)
+
+
+def test_two_nested_copies_and_staged_edits(commit_manifest, tmp_path, capsys, monkeypatch):
+    path = "examples/vfe/package-lock.json"
+    first = {
+        "node_modules/x": {"version": "1.0.0"},
+        "node_modules/a/node_modules/x": {"version": "1.0.0"},
+    }
+    commit_manifest(path, json.dumps({"packages": first}).encode())
+    prev = head(tmp_path)
+    new = b'{"packages":{"node_modules/x":{"version":"1.0.0"}}}'
+    file = commit_manifest(path, new)
+    current = head(tmp_path)
+    result = compare(tmp_path, prev, capsys)
+    (row,) = result["changes"]
+    assert row["path"] == path and row["change"] == "modified"
+    assert row["after"]["sha256"] == sha256(new).hexdigest()
+    assert row["removed"] == [
+        {"count": 1, "record": {"kind": "locked", "name": "x", "version": "1.0.0"}}
+    ]
+    assert row["added"] == []
+    commit_manifest("requirements.txt", b"package==3\n")
+    file.write_bytes(b"secret")
+    git(tmp_path, "add", path)
+    file.write_bytes(b"local")
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "nonexistent"))
+    assert compare(tmp_path, prev, capsys, 0, "--after", current) == result
+    assert file.read_bytes() == b"local"
+
+
+def test_unchanged_coordinates_and_relocated_locks(commit_manifest, tmp_path, capsys):
+    first = (
+        b'{"packages":{"node_modules/x":{"version":"1.0.0","resolved":"https://private.example"}}}'
+    )
+    file = commit_manifest("package-lock.json", first)
+    old = head(tmp_path)
+    commit_manifest("package-lock.json", first.replace(b"private", b"other"))
+    pair = compare(tmp_path, old, capsys)
+    assert "private" not in json.dumps(pair) and "other.example" not in json.dumps(pair)
+    (row,) = pair["changes"]
+    assert row["change"] == "modified" and not row["added"] and not row["removed"]
+    git(tmp_path, "rm", file.name)
+    commit_manifest("app/package-lock.json", first)
+    rows = compare(tmp_path, old, capsys)["changes"]
+    assert [(r["path"], r["change"]) for r in rows] == [
+        ("app/package-lock.json", "added"),
+        ("package-lock.json", "removed"),
+    ]
+
+
+def test_partial_or_empty_inventory_never_reports_complete(commit_manifest, tmp_path, capsys):
+    commit_manifest("README.md", b"no manifest")
+    empty = head(tmp_path)
+    assert not compare(tmp_path, empty, capsys, 1)["complete"]
+    commit_manifest("package.json", b'{"private.example":}')
+    bad = head(tmp_path)
+    result = compare(tmp_path, bad, capsys, 1)
+    assert result["changes"] == [] and not result["complete"]
+    assert result["before"]["unresolved"][0]["path"] == "package.json"
+    commit_manifest("package.json", b'{"name":"fine"}')
+    assert not compare(tmp_path, bad, capsys, 1)["complete"]
+    assert compare(tmp_path, head(tmp_path), capsys)["complete"]
+
+
+def test_lock_only_change_also_changes_derived_observations(commit_manifest, tmp_path, capsys):
+    commit_manifest("requirements.txt", b"some-dep==2\n")
+    lock = b'[[package]]\nname="some-dep"\nversion="2"\n'
+    commit_manifest("uv.lock", lock)
+    old = head(tmp_path)
+    commit_manifest("uv.lock", lock.replace(b'"2"', b'"3"'))
+    req, uv = compare(tmp_path, old, capsys)["changes"]
+    assert req["change"] == "derived" and req["before"] == req["after"]
+    assert req["removed"][0]["record"]["uv_match"] == "all"
+    assert req["added"][0]["record"]["uv_match"] == "none"
+    assert uv["change"] == "modified"
+
+
+@pytest.mark.parametrize("revision", ["", "main", "HEAD", "0" * 7, "0" * 40, "0" * 64, "--help"])
+def test_bad_revision_gets_no_report(commit_manifest, tmp_path, capsys, revision):
+    commit_manifest("requirements.txt", b"package==1\n")
+    assert main(["compare", str(tmp_path), "--before=" + revision]) == 2
+    assert not capsys.readouterr().out
+
+
+def test_nested_checkout_is_not_a_repository(commit_manifest, tmp_path, capsys):
+    commit_manifest("app/requirements.txt", b"x==2\n")
+    assert main(["compare", str(tmp_path / "app"), "--before", head(tmp_path)]) == 2
+    assert not capsys.readouterr().out
+
+
+def test_unavailable_git_objects_keep_other_files_visible(
+    tmp_path, commit_manifest, monkeypatch, capsys
+):
+    from aii_software import inventory
+
+    commit_manifest("requirements.txt", b"package==1\n")
+    commit_manifest("package-lock.json", b'{"packages":{}}')
+    old = head(tmp_path)
+    commit_manifest("package-lock.json", b'{"packages":{"node_modules/y":{"version":"1.2.3"}}}')
+    real = inventory.git
+
+    def git_listing(root, *args):
+        value = real(root, *args)
+        if args == ("ls-tree", "-rlz", old):
+            meta, path = value.split(b"\t", 1)
+            assert path.startswith(b"package-lock.json")
+            return meta.rsplit(b" ", 1)[0] + b" BAD\t" + path
+        return value
+
+    monkeypatch.setattr(inventory, "git", git_listing)
+    result = compare(tmp_path, old, capsys, 1)
+    assert result["before"]["unresolved"] == [
+        {"path": "package-lock.json", "status": "unavailable"}
+    ]
+    assert result["before"]["files"] == 2
+    (delta,) = result["changes"]
+    assert delta["before"]["sha256"] is None
+    assert delta["added"] is None and delta["removed"] is None
+
+
+def test_fixture_has_no_historical_revision(tmp_path):
+    from aii_software.inventory import scan
+
+    with pytest.raises(ValueError):
+        scan(tmp_path, {}, True, revision="a" * 40)
+
+
+def test_unchanged_partial_file_and_removal_are_not_clean(commit_manifest, tmp_path, capsys):
+    commit_manifest("requirements.txt", b"-r other.txt\n")
+    old = head(tmp_path)
+    assert compare(tmp_path, old, capsys, 1)["changes"] == []
+    git(tmp_path, "rm", "requirements.txt")
+    commit_manifest("pyproject.toml", b"[project]\ndependencies=[]\n")
+    result = compare(tmp_path, old, capsys, 1)
+    assert result["before"]["unresolved"][0]["status"] == "partial"
+    removed = result["changes"][-1]
+    assert removed["change"] == "removed" and removed["removed"] is None

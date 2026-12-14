@@ -16,7 +16,7 @@ from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name, parse_wheel_filename
 from packaging.version import Version
 
-from .inventory import MAX_BYTES, checkout_root, git
+from .inventory import MAX_BYTES, git, resolve_commit
 from .modules import compare_modules
 
 MAX_WHEEL_BYTES = 128 * 1024 * 1024
@@ -168,17 +168,7 @@ def compare_wheel(
     root: Path, wheel: Path, revision: str | None = None, *, package: str | None = None
 ) -> dict:
     root = root.resolve(strict=True)
-    if not checkout_root(root):
-        raise ValueError("expected checkout root")
-    if revision is not None and not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", revision):
-        raise ValueError
-    commit = (
-        git(root, "rev-parse", "--verify", (revision or "HEAD") + "^{commit}")
-        .decode("ascii")
-        .strip()
-    )
-    if revision and commit != revision:
-        raise ValueError
+    commit = resolve_commit(root, revision)
     raw, project = source(root, commit)
     declared = expected(project)
     data, headers = metadata(wheel, project)
