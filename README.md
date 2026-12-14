@@ -61,6 +61,23 @@ Check deployed image digests separately. [Hashed requirements](docs/report.md#re
 preserve a declared artifact digest for review. Patch generation is limited to
 standalone Python pins without such a digest.
 
+## Check the requirements in a wheel
+
+A source checkout and a published wheel can report the same version and
+admit different dependencies. Compare one local wheel against the root
+Python project at HEAD. For a historical build, give the full commit ID.
+
+```sh
+uv build --wheel
+uv run --frozen aii-software wheel . dist/aii_software-0.1.0-py3-none-any.whl
+```
+
+The first command builds this project. The second reads the wheel without
+installing it. Exit 0 means the supported declarations match. Exit 1 prints
+a report with differences. Exit 2 means the comparison could not be
+established. The [wheel comparison guide](docs/wheel.md) explains profile
+names, restrictions and how to compare two editions.
+
 ## Check a proposal without changing a project
 
 This example copies **only** the pin into a temporary Git repository. It

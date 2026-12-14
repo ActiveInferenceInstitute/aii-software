@@ -183,3 +183,9 @@ expansion, Compose file merging, Docker execution or registry queries.
 Only the documented subset is classified. Unresolved references require
 review. All container records remain outside Python pin comparison, release
 catalog matching and patch proposals.
+
+## Distribution metadata
+
+[Compare a wheel](wheel.md) to inspect the declarations an installer receives.
+This separate command checks one archive against one root project. Inventory
+records for locks and direct references retain their original meaning.

@@ -1,0 +1,65 @@
+# What will the installer read?
+
+A lock records a resolution for a particular environment. An installer
+reading a wheel sees the distribution's dependency declarations. A
+dependency update can change those two records at different times.
+
+## Reconstruct a release and compare a candidate
+
+Start with the reviewed source repository, an independently obtained
+published wheel and a locally built candidate. Store the two files in
+separate directories even if their names are identical. Record each
+wheel's expected digest from its own release or build record.
+
+```sh
+published_commit=$(git -C "$repo" rev-parse "$tag^{commit}")
+aii-software wheel "$repo" "$published_wheel" --commit "$published_commit" > published.json
+aii-software wheel "$repo" "$published_wheel" > changes.json
+aii-software wheel "$repo" "$candidate_wheel" > candidate.json
+```
+
+Run each command independently. The middle comparison can return 1 when
+the version stays constant across a dependency change. The command
+refuses mismatched project names or versions with status 2. If versions
+differ, compare each wheel to its own commit and review the two reports
+side by side. Commit IDs must be full lowercase hexadecimal object names.
+No command fetches missing objects or reads uncommitted manifests.
+
+## Interpret the JSON
+
+Match the commit and SHA-256 values for the root `pyproject.toml`, archive
+and uncompressed metadata to your independent records. A matching hash
+identifies the bytes examined. Authenticity requires a separate check.
+
+| Field | Interpretation |
+| --- | --- |
+| `matched` | All supported rows, provided extras and Python constraints agree |
+| `source_extras`, `wheel_extras` | Sorted profile names, including empty profiles |
+| `source_python`, `wheel_python` | Python constraints after specifier parsing |
+| `requirements[].profile` | JSON null for an unconditional base dependency or the normalized extra name |
+| `requirements[].name` | Normalized dependency name |
+| `source`, `wheel` within a row | Version specifier and requested package extras, or null on the absent side |
+| `result` | Equal, changed, missing from the wheel or additional in the wheel |
+
+For example, moving a dependency from the base to an extra produces a
+missing row and an additional row. Updating only one copy of a dependency
+in two extras produces one changed row. A profile literally named
+`base` remains distinct from JSON null. Specifiers compare by normalized
+text. Different expressions defining the same version range can differ.
+
+## Scope of a match
+
+Only static root Python projects are supported. The reader handles
+unconditional requirements and simple wheel markers of the form
+`extra == "name"`. It declines direct references, arbitrary equality,
+environment-dependent requirements, duplicate normalized names within
+a profile and dynamic declarations of the compared fields. Profiles
+with the same normalized name are ambiguous. Legacy dependency headers
+are unsupported. Unsupported inputs return 2 with a short diagnostic.
+
+Use ordinary local wheel files up to 128 MiB with one stored or deflated
+METADATA member up to 2 MiB. The root manifest limit is 16 MiB. The
+reader checks the metadata member without extracting files, running
+package code or installing dependencies. It does not validate other
+archive members or prove a reproducible build. Retain separate evidence
+for dependency resolution, installed behavior and release approval.
