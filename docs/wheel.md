@@ -23,6 +23,11 @@ the version stays constant across a dependency change. The command
 refuses mismatched project names or versions with status 2. If versions
 differ, compare each wheel to its own commit and review the two reports
 side by side. Commit IDs must be full lowercase hexadecimal object names.
+Supply the checkout root for both current and historical comparisons.
+A subdirectory can have a different project with the same name and
+version. Passing that subdirectory returns status 2. A linked Git worktree
+is supported when the supplied directory is its root.
+
 No command fetches missing objects or reads uncommitted manifests.
 
 ## Interpret the JSON
@@ -53,8 +58,11 @@ Only static root Python projects are supported. The reader handles
 unconditional requirements and simple wheel markers of the form
 `extra == "name"`. It declines direct references, arbitrary equality,
 environment-dependent requirements, duplicate normalized names within
-a profile and dynamic declarations of the compared fields. Profiles
-with the same normalized name are ambiguous. Legacy dependency headers
+a profile and dynamic declarations of the compared fields in the source project. Profiles
+with the same normalized name are ambiguous. A wheel's Dynamic header may describe dependency
+fields that varied during a build. The comparison uses the values that
+the wheel actually declares. A dynamic identity field is rejected.
+Legacy dependency headers
 are unsupported. Unsupported inputs return 2 with a short diagnostic.
 
 Use ordinary local wheel files up to 128 MiB with one stored or deflated

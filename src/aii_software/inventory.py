@@ -24,6 +24,14 @@ def git(root: Path, *args: str) -> bytes:
     )
 
 
+def checkout_root(root: Path) -> bool:
+    """Distinguish worktree roots from nested paths and Git metadata directories."""
+    return git(root, "rev-parse", "--is-inside-work-tree", "--show-prefix").splitlines() == [
+        b"true",
+        b"",
+    ]
+
+
 def tree(root: Path, commit: str):
     for entry in git(root, "ls-tree", "-rlz", commit).split(b"\0"):
         if not entry:
@@ -94,7 +102,7 @@ def scan(root: Path, catalog: Catalog, files: bool = False) -> dict:
         commit = None
         contents = fixture(root)
     else:
-        if git(root, "rev-parse", "--show-prefix").strip():
+        if not checkout_root(root):
             raise ValueError("expected checkout root")
         commit = git(root, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
         contents = tree(root, commit)

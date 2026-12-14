@@ -159,3 +159,50 @@ def test_input_limits(commit_manifest, tmp_path, capsys, monkeypatch, limit):
     monkeypatch.setattr("aii_software.wheel." + limit, 8)
     assert main(["wheel", str(tmp_path), str(wheel(tmp_path))]) == 2
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("pinned", [False, True])
+def test_nested_manifest_cannot_replace_root(commit_manifest, tmp_path, capsys, pinned):
+    commit_manifest("pyproject.toml", PROJECT.replace(b"Utility>=3", b"Utility>=4"))
+    commit_manifest("lib/pyproject.toml", PROJECT)
+    artifact = wheel(tmp_path)
+    revision = subprocess.check_output(
+        ["git", "-C", tmp_path, "rev-parse", "HEAD"], text=True
+    ).strip()
+    args = [str(artifact)]
+    if pinned:
+        args += ["--commit", revision]
+    assert main(["wheel", str(tmp_path), *args]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["commit"] == revision
+    assert not report["matched"]
+    assert main(["wheel", str(tmp_path / "lib"), *args]) == 2
+    assert capsys.readouterr().out == ""
+
+
+def test_metadata_directory_and_nested_paths_are_not_checkouts(commit_manifest, tmp_path):
+    from aii_software.inventory import checkout_root
+
+    commit_manifest("lib/pyproject.toml", PROJECT)
+    assert checkout_root(tmp_path)
+    assert not checkout_root(tmp_path / "lib")
+    assert not checkout_root(tmp_path / ".git")
+
+
+@pytest.mark.parametrize("field", ["Version", "Name", "metadata-version"])
+def test_dynamic_wheel_identity_refused(commit_manifest, tmp_path, capsys, field):
+    commit_manifest("pyproject.toml", PROJECT)
+    data = HEADERS.replace(b"Name:", b"Dynamic: " + field.encode() + b"\nName:")
+    assert main(["wheel", str(tmp_path), str(wheel(tmp_path, data))]) == 2
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("field", ["Requires-Dist", "Requires-Python", "Provides-Extra"])
+def test_compare_final_wheel_fields_even_if_builds_may_vary(
+    commit_manifest, tmp_path, capsys, field
+):
+    commit_manifest("pyproject.toml", PROJECT)
+    data = HEADERS.replace(b"Name:", b"Dynamic: " + field.encode() + b"\nName:")
+    assert main(["wheel", str(tmp_path), str(wheel(tmp_path, data))]) == 0
+    data = data.replace(b"utility>=3", b"utility>=2")
+    assert main(["wheel", str(tmp_path), str(wheel(tmp_path, data))]) == 1
