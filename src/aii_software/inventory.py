@@ -143,6 +143,7 @@ def report(roots: list[Path], catalog: Catalog, digest: str | None, files: bool)
             "ecosystems": dict(Counter(file["ecosystem"] for file in manifests)),
             "records": len(records),
             "kinds": dict(Counter(item["kind"] for item in records)),
+            "review_reasons": dict(Counter(item["reason"] for item in records if "reason" in item)),
             "patch_candidates": sum("patch_candidate" in item for item in records),
             "uv_match": dict(Counter(item["uv_match"] for item in records if "uv_match" in item)),
         },
