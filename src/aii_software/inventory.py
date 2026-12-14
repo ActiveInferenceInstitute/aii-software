@@ -11,6 +11,7 @@ from packaging.version import Version
 
 from .catalog import Catalog
 from .manifests import ecosystem, interpret
+from .source_pins import Pin, source_match
 
 MAX_BYTES = 16 * 1024 * 1024
 
@@ -54,16 +55,28 @@ def fixture(root: Path):
 
 
 def compare(files: list[dict]):
+    """Consume temporary source keys, keeping duplicate lock rows visible to the comparison."""
+    pins: dict[tuple[PurePosixPath, str], list[Pin | None]] = defaultdict(list)
     by_folder: dict[PurePosixPath, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
     for file in files:
         path = PurePosixPath(file["path"])
         if path.name == "uv.lock":
             for item in file["records"]:
+                if "name" in item:
+                    pins[path.parent, item["name"]].append(item.pop("_source_pin", None))
                 if item["kind"] == "locked":
                     by_folder[path.parent][item["name"]].add(item["version"])
     for file in files:
         folder = PurePosixPath(file["path"]).parent
         for item in file["records"]:
+            if item["kind"] == "reference":
+                pin = item.pop("_source_pin", None)
+                if pin:
+                    item["source_kind"] = pin[0]
+                item["uv_source_match"] = source_match(
+                    None if item["conditional"] else pin, pins.get((folder, item["name"]), [])
+                )
+                continue
             if item["kind"] not in {"pin", "range", "unconstrained"}:
                 continue
             versions = by_folder[folder][item["name"]]
@@ -145,6 +158,9 @@ def report(roots: list[Path], catalog: Catalog, digest: str | None, files: bool)
             "kinds": dict(Counter(item["kind"] for item in records)),
             "review_reasons": dict(Counter(item["reason"] for item in records if "reason" in item)),
             "patch_candidates": sum("patch_candidate" in item for item in records),
+            "uv_source_match": dict(
+                Counter(item["uv_source_match"] for item in records if item["kind"] == "reference")
+            ),
             "uv_match": dict(Counter(item["uv_match"] for item in records if "uv_match" in item)),
         },
     }

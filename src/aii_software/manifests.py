@@ -10,6 +10,7 @@ from packaging.utils import canonicalize_name
 from packaging.version import Version
 
 from .catalog import Catalog, describe, unique_keys
+from .source_pins import locked_pin
 
 FORMATS = {
     "pyproject.toml": "python",
@@ -143,7 +144,10 @@ def parse(basename: str, content: str, catalog: Catalog):
                 name = canonicalize_name(name, validate=True)
                 if package.get("version"):
                     Version(package["version"])
-            yield locked(name, package.get("version"))
+            record = locked(name, package.get("version"))
+            if basename == "uv.lock" and record["kind"] == "locked":
+                record.update(locked_pin(package))
+            yield record
     elif basename == "Cargo.toml":
         data = tomllib.loads(content)
         for group in ("dependencies", "dev-dependencies", "build-dependencies"):
