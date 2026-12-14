@@ -9,7 +9,7 @@ from packaging.utils import canonicalize_name
 from packaging.version import Version
 
 from .catalog import Catalog, patch_candidate
-from .inventory import MAX_BYTES, git
+from .inventory import MAX_BYTES, checkout_root, git
 from .manifests import REQUIREMENTS
 
 
@@ -63,7 +63,7 @@ def check_sources(root: Path, commit: str, path: str) -> None:
 def propose(root: Path, path: str, package: str, digest: str, catalog: Catalog) -> str:
     """Return a unified diff for an unchanged, committed root pin file."""
     root = root.resolve(strict=True)
-    if path != "requirements.txt" or git(root, "rev-parse", "--show-prefix").strip():
+    if path != "requirements.txt" or not checkout_root(root):
         raise ProposalError("requires standalone requirements.txt at checkout root")
     commit = git(root, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
     check_sources(root, commit, path)
