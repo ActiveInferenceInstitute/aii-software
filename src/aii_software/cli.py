@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from .catalog import load
+from .editions import compare_editions
 from .inventory import report
 from .propose import ProposalError, propose
 from .wheel import compare_wheel
@@ -21,6 +22,10 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument(
         "--files", action="store_true", help="inspect top-level fixture files without Git"
     )
+    delta = commands.add_parser("compare", help="compare committed inventories at two revisions")
+    delta.add_argument("root", type=Path, metavar="REPO")
+    delta.add_argument("--before", required=True, help="full earlier commit ID")
+    delta.add_argument("--after", help="full later commit ID, default HEAD")
     proposal = commands.add_parser("propose", help="emit a diff for one standalone pin")
     proposal.add_argument("root", type=Path, metavar="REPO")
     proposal.add_argument("--path", required=True, choices=["requirements.txt"])
@@ -35,6 +40,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "compare":
+            result = compare_editions(args.root, args.before, args.after)
+            print(json.dumps(result, indent=2, sort_keys=True))
+            return 0 if result["complete"] else 1
         if args.command == "wheel":
             result = compare_wheel(args.root, args.artifact, args.commit, package=args.package)
             print(json.dumps(result, indent=2, sort_keys=True))
