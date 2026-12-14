@@ -16,7 +16,7 @@ from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name, parse_wheel_filename
 from packaging.version import Version
 
-from .inventory import MAX_BYTES, git
+from .inventory import MAX_BYTES, checkout_root, git
 
 MAX_WHEEL_BYTES = 128 * 1024 * 1024
 MAX_METADATA_BYTES = 2 * 1024 * 1024
@@ -145,6 +145,14 @@ def observed(raw: bytes, project: dict) -> Declarations:
         raise ValueError
     if not re.fullmatch(r"2[.][0-9]+", str(msg["Metadata-Version"])) or msg.get_all("Requires"):
         raise ValueError
+    for field_name in msg.get_all("Dynamic", []):
+        label = str(field_name).strip().lower()
+        if not re.fullmatch(r"[a-z][a-z0-9-]*", label) or label in {
+            "name",
+            "version",
+            "metadata-version",
+        }:
+            raise ValueError
     if len(msg.get_all("Requires-Python", [])) > 1:
         raise ValueError
     result = Declarations(versions(str(msg.get("Requires-Python", ""))))
@@ -156,6 +164,9 @@ def observed(raw: bytes, project: dict) -> Declarations:
 
 
 def compare_wheel(root: Path, wheel: Path, revision: str | None = None) -> dict:
+    root = root.resolve(strict=True)
+    if not checkout_root(root):
+        raise ValueError("expected checkout root")
     if revision is not None and not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", revision):
         raise ValueError
     commit = (
