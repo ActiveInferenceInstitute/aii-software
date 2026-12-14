@@ -89,3 +89,7 @@ candidate with the locked baseline. For a publication, keep the
 profile and figure inputs fixed while testing the effect on outputs.
 The [contributor guide](AGENTS.md) covers parser tests, refusal cases and
 wheel builds. See the [license](LICENSE) for redistribution terms.
+
+## Active Inference Skills
+
+See the [repository skill bundle](skills/README.md) for portable procedures, pinned sources, and installation instructions.
