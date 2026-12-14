@@ -9,6 +9,7 @@ from pathlib import Path
 from .catalog import load
 from .inventory import report
 from .propose import ProposalError, propose
+from .wheel import compare_wheel
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -26,9 +27,17 @@ def main(argv: list[str] | None = None) -> int:
     proposal.add_argument("--package", required=True)
     proposal.add_argument("--sha256", required=True, help="file digest from scan")
     proposal.add_argument("--catalog", required=True, type=Path)
+    wheel = commands.add_parser("wheel", help="compare a local wheel with committed requirements")
+    wheel.add_argument("root", type=Path, metavar="REPO")
+    wheel.add_argument("artifact", type=Path, metavar="WHEEL")
+    wheel.add_argument("--commit", help="full commit ID, default HEAD")
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "wheel":
+            result = compare_wheel(args.root, args.artifact, args.commit)
+            print(json.dumps(result, indent=2, sort_keys=True))
+            return 0 if result["matched"] else 1
         catalog, digest = load(args.catalog) if args.catalog else ({}, None)
         if args.command == "scan":
             result = report(args.roots, catalog, digest, args.files)
