@@ -1,0 +1,155 @@
+"""Format adapters. Unsupported entries must remain visible in reports."""
+
+import json
+import re
+import tomllib
+from pathlib import PurePosixPath
+
+from packaging.requirements import InvalidRequirement, Requirement
+from packaging.utils import canonicalize_name
+from packaging.version import Version
+
+from .catalog import Catalog, describe, unique_keys
+
+FORMATS = {
+    "pyproject.toml": "python",
+    "uv.lock": "python",
+    "poetry.lock": "python",
+    "package.json": "node",
+    "package-lock.json": "node",
+    "pnpm-lock.yaml": "node",
+    "yarn.lock": "node",
+    "bun.lock": "node",
+    "Cargo.lock": "rust",
+    "Cargo.toml": "rust",
+    "Project.toml": "julia",
+    "Manifest.toml": "julia",
+    "lean-toolchain": "lean",
+    "lake-manifest.json": "lean",
+}
+REQUIREMENTS = re.compile(r"(?:requirements|constraints)(?:[-_.][\w.-]+)?\.(?:txt|in)")
+IDENTIFIER = re.compile(r"(?:@[\w.-]+/)?[\w.-]+")
+TAG = re.compile(r"[\w.+!~-]+")
+
+
+def ecosystem(path: str) -> str | None:
+    basename = PurePosixPath(path).name
+    return "python" if REQUIREMENTS.fullmatch(basename) else FORMATS.get(basename)
+
+
+def requirement(text: str, catalog: Catalog) -> dict:
+    try:
+        return describe(Requirement(text), catalog)
+    except InvalidRequirement:
+        return {"kind": "unsupported"}
+
+
+def declarations(data: dict, catalog: Catalog):
+    project = data.get("project", {})
+    if "dependencies" in project.get("dynamic", []) or "optional-dependencies" in project.get(
+        "dynamic", []
+    ):
+        yield {"kind": "dynamic"}
+    if "poetry" in data.get("tool", {}) and "dependencies" in data["tool"]["poetry"]:
+        yield {"kind": "unsupported", "scope": "tool.poetry"}
+    groups = [
+        ("project", project.get("dependencies", [])),
+        ("build", data.get("build-system", {}).get("requires", [])),
+        *[("optional." + k, v) for k, v in project.get("optional-dependencies", {}).items()],
+        *[("group." + k, v) for k, v in data.get("dependency-groups", {}).items()],
+    ]
+    for scope, entries in groups:
+        if not isinstance(entries, list):
+            raise TypeError("malformed dependency group")
+        for index, text in enumerate(entries):
+            record = (
+                requirement(text, catalog) if isinstance(text, str) else {"kind": "unsupported"}
+            )
+            yield {"scope": scope, "index": index, **record}
+
+
+def locked(name: str, version: str | None):
+    if not IDENTIFIER.fullmatch(name) or not version or not TAG.fullmatch(version):
+        return {"kind": "unsupported"}
+    return {"kind": "locked", "name": name, "version": version}
+
+
+def names(mapping: dict):
+    if not isinstance(mapping, dict):
+        raise TypeError("expected a dependency table")
+    for name in mapping:
+        if not IDENTIFIER.fullmatch(name):
+            raise ValueError("invalid dependency name")
+        yield name
+
+
+def parse(basename: str, content: str, catalog: Catalog):
+    if REQUIREMENTS.fullmatch(basename):
+        continuation = False
+        for line, text in enumerate(content.splitlines(), 1):
+            cleaned = re.split(r"\s+#", text.strip(), maxsplit=1)[0]
+            if not cleaned or cleaned.startswith("#"):
+                continue
+            skip = continuation or cleaned.endswith("\\")
+            continuation = cleaned.endswith("\\")
+            record = {"kind": "unsupported"} if skip else requirement(cleaned, catalog)
+            yield {"line": line, **record}
+    elif basename == "pyproject.toml":
+        yield from declarations(tomllib.loads(content), catalog)
+    elif basename in ("uv.lock", "poetry.lock", "Cargo.lock"):
+        for package in tomllib.loads(content)["package"]:
+            name = package["name"]
+            if basename != "Cargo.lock":
+                name = canonicalize_name(name, validate=True)
+                if package.get("version"):
+                    Version(package["version"])
+            yield locked(name, package.get("version"))
+    elif basename == "Cargo.toml":
+        data = tomllib.loads(content)
+        for group in ("dependencies", "dev-dependencies", "build-dependencies"):
+            for name in names(data.get(group, {})):
+                yield {"kind": "declaration", "name": name, "scope": group}
+        if "workspace" in data or "target" in data:
+            yield {"kind": "unsupported"}
+    elif basename == "package.json":
+        data = json.loads(content, object_pairs_hook=unique_keys)
+        for group in (
+            "dependencies",
+            "devDependencies",
+            "peerDependencies",
+            "optionalDependencies",
+        ):
+            for name in names(data.get(group, {})):
+                yield {"kind": "declaration", "name": name, "scope": group}
+    elif basename == "package-lock.json":
+        data = json.loads(content, object_pairs_hook=unique_keys)
+        for key, item in data["packages"].items():
+            if key:
+                yield locked(
+                    item.get("name") or key.split("node_modules/")[-1], item.get("version")
+                )
+    elif basename == "Project.toml":
+        for name in names(tomllib.loads(content).get("deps", {})):
+            yield {"kind": "declaration", "name": name, "scope": "deps"}
+    elif basename == "Manifest.toml":
+        for name, packages in tomllib.loads(content)["deps"].items():
+            for package in packages:
+                yield locked(name, package.get("version"))
+    elif basename == "lake-manifest.json":
+        data = json.loads(content, object_pairs_hook=unique_keys)
+        for package in data["packages"]:
+            yield locked(package["name"], package.get("rev"))
+    elif basename == "lean-toolchain":
+        match = re.fullmatch(r"leanprover/lean4:([\w.+-]+)", content.strip())
+        yield locked("lean4", match[1] if match else None)
+    else:
+        yield {"kind": "unsupported"}
+
+
+def interpret(path: str, data: bytes, catalog: Catalog) -> tuple[str, list[dict]]:
+    try:
+        records = list(parse(PurePosixPath(path).name, data.decode("utf-8-sig"), catalog))
+    except (TypeError, AttributeError, KeyError, ValueError, RecursionError):
+        return "invalid", []
+    partial = any(item["kind"] in {"dynamic", "unsupported", "reference"} for item in records)
+    return ("partial" if partial else "parsed"), records

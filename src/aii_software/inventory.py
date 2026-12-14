@@ -1,0 +1,149 @@
+"""Scan a specific tree per checkout without loading its project or runtime."""
+
+import os
+import subprocess
+from collections import Counter, defaultdict
+from hashlib import sha256
+from pathlib import Path, PurePosixPath
+
+from packaging.specifiers import SpecifierSet
+from packaging.version import Version
+
+from .catalog import Catalog
+from .manifests import ecosystem, interpret
+
+MAX_BYTES = 16 * 1024 * 1024
+
+
+def git(root: Path, *args: str) -> bytes:
+    env = {key: val for key, val in os.environ.items() if not key.startswith("GIT_")}
+    env.update(GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1")
+    return subprocess.check_output(
+        ["git", "-C", str(root), *args], stderr=subprocess.PIPE, env=env, timeout=60
+    )
+
+
+def tree(root: Path, commit: str):
+    for entry in git(root, "ls-tree", "-rlz", commit).split(b"\0"):
+        if not entry:
+            continue
+        metadata, path = entry.split(b"\t", 1)
+        mode, _, oid, size = metadata.split()
+        name = path.decode("utf-8")
+        if not ecosystem(name):
+            continue
+        if mode not in (b"100644", b"100755"):
+            yield name, "nonregular", None
+        elif int(size) > MAX_BYTES:
+            yield name, "oversized", None
+        else:
+            yield name, None, git(root, "cat-file", "blob", oid.decode("ascii"))
+
+
+def fixture(root: Path):
+    """For supplied top-level example files, without Git provenance."""
+    for path in sorted(root.iterdir()):
+        if not ecosystem(path.name):
+            continue
+        if path.is_symlink() or not path.is_file():
+            yield path.name, "nonregular", None
+        elif path.stat().st_size > MAX_BYTES:
+            yield path.name, "oversized", None
+        else:
+            yield path.name, None, path.read_bytes()
+
+
+def compare(files: list[dict]):
+    by_folder: dict[PurePosixPath, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    for file in files:
+        path = PurePosixPath(file["path"])
+        if path.name == "uv.lock":
+            for item in file["records"]:
+                if item["kind"] == "locked":
+                    by_folder[path.parent][item["name"]].add(item["version"])
+    for file in files:
+        folder = PurePosixPath(file["path"]).parent
+        for item in file["records"]:
+            if item["kind"] not in {"pin", "range", "unconstrained"}:
+                continue
+            versions = by_folder[folder][item["name"]]
+            if not versions or item["conditional"]:
+                continue
+            spec = SpecifierSet(item["constraint"])
+            match = [spec.contains(Version(v), prereleases=True) for v in versions]
+            item["uv_versions"] = sorted(versions, key=lambda v: (Version(v), v))
+            item["uv_match"] = "all" if all(match) else ("some" if any(match) else "none")
+
+
+def scan(root: Path, catalog: Catalog, files: bool = False) -> dict:
+    root = root.resolve(strict=True)
+    if files:
+        commit = None
+        contents = fixture(root)
+    else:
+        if git(root, "rev-parse", "--show-prefix").strip():
+            raise ValueError("expected checkout root")
+        commit = git(root, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+        contents = tree(root, commit)
+    manifests = []
+    for path, status, data in contents:
+        status, records = (
+            (status, [])
+            if data is None
+            else interpret(path, data, catalog if "/" not in path else {})
+        )
+        manifests.append(
+            {
+                "path": path,
+                "sha256": sha256(data).hexdigest() if data is not None else None,
+                "status": status,
+                "ecosystem": ecosystem(path),
+                "records": records,
+            }
+        )
+    compare(manifests)
+    return {"repository": root.name, "commit": commit, "files": manifests}
+
+
+def divergence(repositories: list[dict]) -> dict:
+    """Summarize unconditional direct pins from repository roots only."""
+    groups: dict[str, dict[Version, set[str]]] = defaultdict(lambda: defaultdict(set))
+    for repo in repositories:
+        for manifest in repo["files"]:
+            if "/" in manifest["path"]:
+                continue
+            for item in manifest["records"]:
+                if item["kind"] == "pin" and not item["conditional"]:
+                    groups[item["name"]][Version(item["constraint"][2:])].add(repo["repository"])
+    return {
+        package: {str(v): sorted(versions[v]) for v in sorted(versions)}
+        for package, versions in sorted(groups.items())
+        if len(versions) > 1 and len(set().union(*versions.values())) > 1
+    }
+
+
+def report(roots: list[Path], catalog: Catalog, digest: str | None, files: bool) -> dict:
+    repositories = sorted(
+        (scan(root, catalog, files) for root in roots), key=lambda r: r["repository"]
+    )
+    if len({repo["repository"] for repo in repositories}) != len(repositories):
+        raise ValueError("repository names must be unique")
+    manifests = [file for repo in repositories for file in repo["files"]]
+    records = [record for file in manifests for record in file["records"]]
+    return {
+        "schema_version": 1,
+        "catalog_sha256": digest,
+        "observed_pin_divergence": divergence(repositories),
+        "repositories": repositories,
+        "summary": {
+            "repositories": len(repositories),
+            "repositories_without_manifests": sum(not repo["files"] for repo in repositories),
+            "files": len(manifests),
+            "file_status": dict(Counter(file["status"] for file in manifests)),
+            "ecosystems": dict(Counter(file["ecosystem"] for file in manifests)),
+            "records": len(records),
+            "kinds": dict(Counter(item["kind"] for item in records)),
+            "patch_candidates": sum("patch_candidate" in item for item in records),
+            "uv_match": dict(Counter(item["uv_match"] for item in records if "uv_match" in item)),
+        },
+    }
