@@ -25,6 +25,7 @@ files from explicit local fixture directories without a revision claim.
 | Node | `package.json` direct, development, peer and optional names. Modern `package-lock.json` package entries. Bun, pnpm and Yarn locks are identified only. |
 | Lean | Lean 4 toolchain tag and Lake package revisions. |
 | Julia | Direct dependency names from `Project.toml` and package versions from modern `Manifest.toml`. |
+| Containers | [Dockerfile bases and Compose service declarations](#trace-a-container-declaration). The scan is local and reads committed files at any depth. |
 | Rust | Direct, build and development names in `Cargo.toml` and versions in `Cargo.lock`. Target and workspace sections need manual review. |
 
 Every recognized file has a repository-relative `path`, `ecosystem`, byte
@@ -135,3 +136,50 @@ Counts are per record, including duplicate declarations in different groups.
 Exit 0 means the report was emitted, even if some inputs require review.
 Exit 2 signals a rejected request or read failure. Inspect the status counts
 and the project-specific checks before treating the inventory as evidence.
+
+
+## Trace a container declaration
+
+Start with the repository commit and file SHA-256. The one-based `line`
+points to the `FROM` instruction or the `image` or `build` key. Two roles
+can share a Compose service. Group them by the file and its one-based
+`service` ordinal in document order. Ordinals can change across commits.
+
+| Declaration | Meaning |
+| --- | --- |
+| `FROM python:3.14 AS build` | `role=base`, `form=tag`. A mutable external reference. |
+| `FROM build` | `form=stage` with `stage_line` pointing to the earlier alias. Count the base only once. |
+| `FROM scratch` | `form=scratch` starts without an external base. |
+| `image: worker` with a sibling `build: .` | One `image` record with `form=untagged` and one `build` record. The image can name the output of a local build. |
+| `image: ${WORKER_IMAGE}` | `kind=dynamic`, `form=interpolated`. The value stays unresolved. |
+
+A recognized external reference has `kind=container` and a
+`reference_sha256` over the UTF-8 spelling of the parsed scalar. This
+comparison key changes with the spelling. It provides no assurance about
+the bytes of an image. The optional `image_sha256` copies the declared
+lowercase SHA-256 in a `digest` or `tag-digest` reference. Verify an actual
+build or pull separately. Image names, registry addresses, service names,
+build paths, arguments and raw diagnostics stay out of the records. Hashes
+can still identify known inputs. Review the repository and manifest paths
+before sharing a report.
+
+The scanner accepts `Dockerfile`, `Dockerfile.dev` and similar dot suffixes,
+as well as names ending in `.Dockerfile`. It reads one-line `FROM` with
+optional `--platform=...` and `AS`. An earlier stage is matched without
+regard to case. Ambiguous stage declarations, continued bases, heredocs and
+a backtick escape directive stop extraction with a review reason. It does
+not inventory external copies, build tools or the expanded build graph.
+
+For `compose.yml`, `docker-compose.yaml` and their `.yml` or `.yaml` variants
+with optional dot suffixes before the extension, the adapter reads one
+document using PyYAML's base nodes without constructing application objects.
+It records service fields, including a local build with no image. A build
+record identifies the declaration only. Duplicate keys, malformed mappings
+and unsupported node tags invalidate the file. Aliases, merges and documents
+over 20,000 parser events receive a partial result. The scanner flags
+includes and extensions without following them. It performs no environment
+expansion, Compose file merging, Docker execution or registry queries.
+
+Only the documented subset is classified. Unresolved references require
+review. All container records remain outside Python pin comparison, release
+catalog matching and patch proposals.

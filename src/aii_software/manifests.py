@@ -10,6 +10,7 @@ from packaging.utils import canonicalize_name
 from packaging.version import Version
 
 from .catalog import Catalog, describe, unique_keys
+from .containers import COMPOSE, DOCKER, compose, dockerfile
 from .source_pins import locked_pin
 
 FORMATS = {
@@ -49,6 +50,8 @@ DIRECTIVES = {
 
 def ecosystem(path: str) -> str | None:
     basename = PurePosixPath(path).name
+    if DOCKER.fullmatch(basename) or COMPOSE.fullmatch(basename):
+        return "container"
     return "python" if REQUIREMENTS.fullmatch(basename) else FORMATS.get(basename)
 
 
@@ -121,7 +124,11 @@ def names(mapping: dict):
 
 
 def parse(basename: str, content: str, catalog: Catalog):
-    if REQUIREMENTS.fullmatch(basename):
+    if DOCKER.fullmatch(basename):
+        yield from dockerfile(content)
+    elif COMPOSE.fullmatch(basename):
+        yield from compose(content)
+    elif REQUIREMENTS.fullmatch(basename):
         continuation = False
         for line, text in enumerate(content.splitlines(), 1):
             cleaned = re.split(r"\s+#", text.strip(), maxsplit=1)[0]
