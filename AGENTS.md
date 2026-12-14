@@ -4,6 +4,7 @@
 
 - Share the checkout-root check across Git-backed commands. Preserve explicit fixture mode. Test nested and root manifests at the same commit, including historical wheel comparisons.
 - [inventory.py](src/aii_software/inventory.py) reads committed Git objects and compares declarations with nearby locks. Keep fixture mode distinct. Scan explicit roots without importing projects, evaluating manifests or fetching releases.
+- [editions.py](src/aii_software/editions.py) compares historical inventories. Exercise [two revisions](tests/test_compare.py) with repeated locked packages, derived changes, missing blobs and partial coverage. Verify the [AILM example](docs/editions.md) against the two named commits.
 - [manifests.py](src/aii_software/manifests.py) owns format support. Add parser cases for an ordinary manifest, malformed data and partial coverage. Document the measured subset in the [report reference](docs/report.md).
 - For unresolved records, preserve a bounded reason code. Exercise redaction, mixed files and [hashed requirement isolation](tests/test_evidence.py). Keep artifact and manifest digests distinct.
 - [containers.py](src/aii_software/containers.py) reads literal build and service declarations. Preserve line numbers and both service roles. [Test](tests/test_containers.py) redaction, ambiguous syntax, duplicate keys, reused stages and uncommitted overrides without running container tools or reading environment files.
