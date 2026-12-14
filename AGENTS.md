@@ -5,6 +5,7 @@
 - [inventory.py](src/aii_software/inventory.py) reads committed Git objects and compares declarations with nearby locks. Keep fixture mode distinct. Scan explicit roots without importing projects, evaluating manifests or fetching releases.
 - [manifests.py](src/aii_software/manifests.py) owns format support. Add parser cases for an ordinary manifest, malformed data and partial coverage. Document the measured subset in the [report reference](docs/report.md).
 - For unresolved records, preserve a bounded reason code. Exercise redaction, mixed files and [hashed requirement isolation](tests/test_evidence.py). Keep artifact and manifest digests distinct.
+- [source_pins.py](src/aii_software/source_pins.py) compares exact direct references. Test [different origins, duplicate rows and unsupported forms](tests/test_source_pins.py). Keep URLs, credentials and temporary comparison keys out of reports.
 - [catalog.py](src/aii_software/catalog.py) evaluates curated versions. Keep observed pin differences separate from release candidates. Preserve nested evidence and conditional requirements without suggesting edits to them.
 - [propose.py](src/aii_software/propose.py) emits a diff only. Use real temporary Git repositories to check committed, staged and working bytes. Test stale digests, duplicate normalized names and competing inputs including untracked locks.
 
