@@ -62,6 +62,38 @@ hashed requirement remain partial. Hashed pins stay outside ordinary pin
 divergence, catalog matching, lock comparisons and patch generation. A
 version change would require a new review of the paired artifact digest.
 
+## Check a direct source
+
+For a named Python direct reference, inspect the row's `uv_source_match`
+and the counts in `summary.uv_source_match`. The scanner uses a `uv.lock`
+in the same directory and compares normalized package names. Where a
+declaration has a recognized pin, `source_kind` identifies one of two forms.
+
+| Kind | Declaration | Required lock evidence |
+| --- | --- | --- |
+| `git` | `git+https://host/path@COMMIT` with a 40-digit hexadecimal commit | `source.git` has the same HTTPS URL, with both `?rev=COMMIT` and `#COMMIT` in agreement |
+| `wheel` | `https://host/path.whl#sha256=DIGEST` with 64 hexadecimal digits | `source.url` matches the only wheel URL and its `hash` uses `sha256:DIGEST` |
+
+A `match` requires both the exact source URL and the content identifier to
+agree. Hexadecimal case is ignored. A single comparable row with a different
+origin, kind or content gives `mismatch`. Multiple same-name lock rows
+give `ambiguous` even when their versions agree. Markers, unpinned or
+unsupported declarations, absent locks and insufficient evidence in a single
+row give `unavailable`. A lock row with resolution markers or an additional
+source distribution also requires manual review. Only simple ASCII paths are supported. Credentials,
+ports, subdirectory selectors and additional query parameters are excluded.
+
+For example, a reference to an exact commit in one fork and a lock for
+the same commit in another fork give `mismatch`. Review the committed
+manifest and its adjacent lock together before updating either.
+
+The report omits direct source URLs, revisions, wheel digests and temporary
+comparison keys. The file digest remains available for locating the exact
+input. All direct references stay partial and outside version comparisons,
+catalog suggestions and generated patches. Agreement checks metadata only.
+It cannot establish that a remote object is available or that downloaded
+bytes, provenance or runtime behavior have been verified.
+
 ## Follow partial records
 
 `summary.review_reasons` counts **records**. A partial file can contribute
@@ -71,7 +103,7 @@ no records and must be checked separately via `summary.file_status`.
 
 | Reason | Evidence and follow-up |
 | --- | --- |
-| `direct-reference` | A named Python source reference preserves the normalized name and whether a marker is present. Inspect the native revision and conditions. |
+| `direct-reference` | A named Python source reference preserves the normalized name and whether a marker is present. Inspect the [source comparison](#check-a-direct-source), native revision and conditions. |
 | `missing-version` | The lock row retains a recognized package name. The version remains unknown. |
 | `requirements-include`, `constraints-include`, `editable` | Inspect the target in the original environment. The scanner never follows these directives. |
 | `continuation`, `unsupported-requirement` | Reconstruct the complete input using the native installer. |
