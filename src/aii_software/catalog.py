@@ -67,9 +67,14 @@ def patch_candidate(current: Version, versions: list[Version]) -> Version | None
 
 
 def describe(req: Requirement, catalog: Catalog) -> dict:
-    if req.url:
-        return {"kind": "reference"}
     name = canonicalize_name(req.name)
+    if req.url:
+        return {
+            "kind": "reference",
+            "name": name,
+            "conditional": bool(req.marker),
+            "reason": "direct-reference",
+        }
     spec = req.specifier
     pin = next(iter(spec)) if len(spec) == 1 else None
     exact = pin is not None and pin.operator == "==" and "*" not in pin.version

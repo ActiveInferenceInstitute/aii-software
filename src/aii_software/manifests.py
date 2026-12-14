@@ -30,6 +30,20 @@ FORMATS = {
 REQUIREMENTS = re.compile(r"(?:requirements|constraints)(?:[-_.][\w.-]+)?\.(?:txt|in)")
 IDENTIFIER = re.compile(r"(?:@[\w.-]+/)?[\w.-]+")
 TAG = re.compile(r"[\w.+!~-]+")
+# One ordinary release and one digest on the same physical line. No options or markers.
+PART = r"(?:0|[1-9][0-9]*)"
+HASHED_PIN = re.compile(
+    r"([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)=="
+    rf"({PART}\.{PART}\.{PART})[ \t]+--hash=sha256:([a-fA-F0-9]{{64}})"
+)
+DIRECTIVES = {
+    "-r": "requirements-include",
+    "--requirement": "requirements-include",
+    "-c": "constraints-include",
+    "--constraint": "constraints-include",
+    "-e": "editable",
+    "--editable": "editable",
+}
 
 
 def ecosystem(path: str) -> str | None:
@@ -41,7 +55,23 @@ def requirement(text: str, catalog: Catalog) -> dict:
     try:
         return describe(Requirement(text), catalog)
     except InvalidRequirement:
-        return {"kind": "unsupported"}
+        return {"kind": "unsupported", "reason": "unsupported-requirement"}
+
+
+def requirements_entry(line: str, catalog: Catalog) -> dict:
+    """Recognize whole-line evidence without stripping resolver options to obtain a pin."""
+    if match := HASHED_PIN.fullmatch(line):
+        name, version, digest = match.groups()
+        return {
+            "kind": "hashed-pin",
+            "name": canonicalize_name(name, validate=True),
+            "version": version,
+            "sha256": digest.lower(),
+        }
+    directive = line.split(maxsplit=1)[0].partition("=")[0]
+    if directive in DIRECTIVES:
+        return {"kind": "unsupported", "reason": DIRECTIVES[directive]}
+    return requirement(line, catalog)
 
 
 def declarations(data: dict, catalog: Catalog):
@@ -49,9 +79,9 @@ def declarations(data: dict, catalog: Catalog):
     if "dependencies" in project.get("dynamic", []) or "optional-dependencies" in project.get(
         "dynamic", []
     ):
-        yield {"kind": "dynamic"}
+        yield {"kind": "dynamic", "reason": "dynamic"}
     if "poetry" in data.get("tool", {}) and "dependencies" in data["tool"]["poetry"]:
-        yield {"kind": "unsupported", "scope": "tool.poetry"}
+        yield {"kind": "unsupported", "scope": "tool.poetry", "reason": "poetry-declarations"}
     groups = [
         ("project", project.get("dependencies", [])),
         ("build", data.get("build-system", {}).get("requires", [])),
@@ -63,14 +93,20 @@ def declarations(data: dict, catalog: Catalog):
             raise TypeError("malformed dependency group")
         for index, text in enumerate(entries):
             record = (
-                requirement(text, catalog) if isinstance(text, str) else {"kind": "unsupported"}
+                requirement(text, catalog)
+                if isinstance(text, str)
+                else {"kind": "unsupported", "reason": "nonstring-requirement"}
             )
             yield {"scope": scope, "index": index, **record}
 
 
 def locked(name: str, version: str | None):
-    if not IDENTIFIER.fullmatch(name) or not version or not TAG.fullmatch(version):
-        return {"kind": "unsupported"}
+    if not IDENTIFIER.fullmatch(name):
+        return {"kind": "unsupported", "reason": "lock-name"}
+    if version is None:
+        return {"kind": "unsupported", "reason": "missing-version", "name": name}
+    if not TAG.fullmatch(version):
+        return {"kind": "unsupported", "reason": "lock-version"}
     return {"kind": "locked", "name": name, "version": version}
 
 
@@ -92,7 +128,11 @@ def parse(basename: str, content: str, catalog: Catalog):
                 continue
             skip = continuation or cleaned.endswith("\\")
             continuation = cleaned.endswith("\\")
-            record = {"kind": "unsupported"} if skip else requirement(cleaned, catalog)
+            record = (
+                {"kind": "unsupported", "reason": "continuation"}
+                if skip
+                else requirements_entry(cleaned, catalog)
+            )
             yield {"line": line, **record}
     elif basename == "pyproject.toml":
         yield from declarations(tomllib.loads(content), catalog)
@@ -110,7 +150,7 @@ def parse(basename: str, content: str, catalog: Catalog):
             for name in names(data.get(group, {})):
                 yield {"kind": "declaration", "name": name, "scope": group}
         if "workspace" in data or "target" in data:
-            yield {"kind": "unsupported"}
+            yield {"kind": "unsupported", "reason": "cargo-workspace-or-target"}
     elif basename == "package.json":
         data = json.loads(content, object_pairs_hook=unique_keys)
         for group in (
@@ -141,9 +181,12 @@ def parse(basename: str, content: str, catalog: Catalog):
             yield locked(package["name"], package.get("rev"))
     elif basename == "lean-toolchain":
         match = re.fullmatch(r"leanprover/lean4:([\w.+-]+)", content.strip())
-        yield locked("lean4", match[1] if match else None)
+        if match:
+            yield locked("lean4", match[1])
+        else:
+            yield {"kind": "unsupported", "reason": "toolchain-format"}
     else:
-        yield {"kind": "unsupported"}
+        yield {"kind": "unsupported", "reason": "unsupported-format"}
 
 
 def interpret(path: str, data: bytes, catalog: Catalog) -> tuple[str, list[dict]]:
