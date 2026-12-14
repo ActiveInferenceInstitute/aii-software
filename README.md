@@ -61,6 +61,13 @@ Check deployed image digests separately. [Hashed requirements](docs/report.md#re
 preserve a declared artifact digest for review. Patch generation is limited to
 standalone Python pins without such a digest.
 
+## Compare a release with a new revision
+
+[Compare two committed editions](docs/editions.md) in one local checkout.
+The AILM example shows why a change in a lockfile can affect a requirement
+whose declaration stayed the same. Incomplete coverage remains visible
+even when the change list is empty.
+
 ## Check the requirements in a wheel
 
 A source checkout and a published wheel can report the same version and

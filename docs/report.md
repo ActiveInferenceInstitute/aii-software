@@ -31,8 +31,10 @@ files from explicit local fixture directories without a revision claim.
 Every recognized file has a repository-relative `path`, `ecosystem`, byte
 `sha256`, `status` and `records`. A file marked `parsed` was read within the
 adapter's documented scope. `partial` signals unsupported entries, dynamic
-metadata or references. `invalid` signals an adapter failure. `oversized` and
-`nonregular` have no digest or records. The size limit is 16 MiB per file.
+metadata or references. `invalid` signals an adapter failure. `unavailable` records a file whose size Git
+could not obtain locally, including absent objects in partial clones.
+`oversized`, `nonregular` and `unavailable` have no digest or records. The size limit is 16 MiB per file.
+For a historical comparison, see [the edition report](editions.md).
 Other file formats are outside coverage. A repository without a recognized
 manifest still appears in the inventory.
 

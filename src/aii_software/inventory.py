@@ -1,6 +1,7 @@
 """Scan a specific tree per checkout without loading its project or runtime."""
 
 import os
+import re
 import subprocess
 from collections import Counter, defaultdict
 from hashlib import sha256
@@ -32,6 +33,22 @@ def checkout_root(root: Path) -> bool:
     ]
 
 
+def resolve_commit(root: Path, revision: str | None) -> str:
+    """Require a complete, canonical commit identity for historical comparisons."""
+    if not checkout_root(root):
+        raise ValueError("expected checkout root")
+    if revision is not None and not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", revision):
+        raise ValueError
+    commit = (
+        git(root, "rev-parse", "--verify", (revision or "HEAD") + "^{commit}")
+        .decode("ascii")
+        .strip()
+    )
+    if revision is not None and commit != revision:
+        raise ValueError
+    return commit
+
+
 def tree(root: Path, commit: str):
     for entry in git(root, "ls-tree", "-rlz", commit).split(b"\0"):
         if not entry:
@@ -43,6 +60,9 @@ def tree(root: Path, commit: str):
             continue
         if mode not in (b"100644", b"100755"):
             yield name, "nonregular", None
+        elif size == b"BAD":
+            # Git could list the tree but had no local size for this object.
+            yield name, "unavailable", None
         elif int(size) > MAX_BYTES:
             yield name, "oversized", None
         else:
@@ -96,15 +116,15 @@ def compare(files: list[dict]):
             item["uv_match"] = "all" if all(match) else ("some" if any(match) else "none")
 
 
-def scan(root: Path, catalog: Catalog, files: bool = False) -> dict:
+def scan(root: Path, catalog: Catalog, files: bool = False, *, revision: str | None = None) -> dict:
     root = root.resolve(strict=True)
     if files:
+        if revision is not None:
+            raise ValueError("fixtures have no commit")
         commit = None
         contents = fixture(root)
     else:
-        if not checkout_root(root):
-            raise ValueError("expected checkout root")
-        commit = git(root, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+        commit = resolve_commit(root, revision)
         contents = tree(root, commit)
     manifests = []
     for path, status, data in contents:
