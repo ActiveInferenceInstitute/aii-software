@@ -1,0 +1,58 @@
+{
+  "schema": "aii-host-skill-bundle/v1",
+  "host_repository": "ActiveInferenceInstitute/aii-software",
+  "host_baseline": "94d3c33cd2119229b9a470f83c881aded157ff5c",
+  "skills_source": {
+    "repository": "ActiveInferenceInstitute/aii-active-inference-skills",
+    "commit": "7fc3aef6614904ac8ed0aef909f3a2ab681b8e5e"
+  },
+  "selected_ids": [
+    "aii-check-release-compatibility",
+    "aii-validate-gnn"
+  ],
+  "selection": {
+    "repository": "ActiveInferenceInstitute/aii-software",
+    "revision": "94d3c33cd2119229b9a470f83c881aded157ff5c",
+    "url": "https://github.com/ActiveInferenceInstitute/aii-software/blob/94d3c33cd2119229b9a470f83c881aded157ff5c/README.md",
+    "direct_skills": [
+      "aii-check-release-compatibility"
+    ],
+    "prerequisite_skills": [
+      "aii-validate-gnn"
+    ],
+    "routes": [
+      {
+        "route_id": "aii-software-offline-inventory",
+        "revision": "94d3c33cd2119229b9a470f83c881aded157ff5c",
+        "url": "https://github.com/ActiveInferenceInstitute/aii-software/blob/94d3c33cd2119229b9a470f83c881aded157ff5c/README.md",
+        "runtime": "local",
+        "skills": [
+          "aii-check-release-compatibility"
+        ],
+        "qualification": "reference",
+        "run_ids": []
+      },
+      {
+        "route_id": "repo-1495645159",
+        "revision": "94d3c33cd2119229b9a470f83c881aded157ff5c",
+        "url": "https://github.com/ActiveInferenceInstitute/aii-software/blob/94d3c33cd2119229b9a470f83c881aded157ff5c/README.md",
+        "runtime": null,
+        "skills": [
+          "aii-check-release-compatibility"
+        ],
+        "qualification": "reference",
+        "run_ids": []
+      }
+    ]
+  },
+  "host_guides": {
+    "aii-check-release-compatibility/AGENTS.md": "f930509c481fb86b5625d71fc00dc2274798ad7e9524c8ed5f53673581681fa9",
+    "aii-check-release-compatibility/README.md": "84268630d2666a781b6a95f83423a44729c5957a8ce7adc28921330af6722de9",
+    "aii-check-release-compatibility/references/AGENTS.md": "f74f0b7584e25b824e7f9d61ffb36f89347a1f26a9d14749e3ee40d3e804532c",
+    "aii-check-release-compatibility/references/README.md": "b0e9707a53ebeecfbbe0d851773efe6b5d6fa7a8c7d50a33e642d32f9acfb9d9",
+    "aii-validate-gnn/AGENTS.md": "f722dedcf1e12302c7c8ff57a8e1360867e08c1d27db6def659c892fb58b8591",
+    "aii-validate-gnn/README.md": "4593a90a8cf412bad0cd0a4f875c15c0f92af6c4c3790eef3e1fc952b6226109",
+    "aii-validate-gnn/references/AGENTS.md": "b476067b2302496bf2902f2a34bbd43041ce9e4ef0c051f32c50b7049371ed1a",
+    "aii-validate-gnn/references/README.md": "f19a8bc43f886eb7ca844c7d8c0ca2ac99ff417c77fcf0fea7893fbf1c1410f4"
+  }
+}
