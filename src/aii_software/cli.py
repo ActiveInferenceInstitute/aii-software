@@ -31,11 +31,12 @@ def main(argv: list[str] | None = None) -> int:
     wheel.add_argument("root", type=Path, metavar="REPO")
     wheel.add_argument("artifact", type=Path, metavar="WHEEL")
     wheel.add_argument("--commit", help="full commit ID, default HEAD")
+    wheel.add_argument("--package", help="also compare Python files in src/PACKAGE")
     args = parser.parse_args(argv)
 
     try:
         if args.command == "wheel":
-            result = compare_wheel(args.root, args.artifact, args.commit)
+            result = compare_wheel(args.root, args.artifact, args.commit, package=args.package)
             print(json.dumps(result, indent=2, sort_keys=True))
             return 0 if result["matched"] else 1
         catalog, digest = load(args.catalog) if args.catalog else ({}, None)

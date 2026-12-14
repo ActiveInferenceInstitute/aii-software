@@ -17,6 +17,7 @@ from packaging.utils import canonicalize_name, parse_wheel_filename
 from packaging.version import Version
 
 from .inventory import MAX_BYTES, checkout_root, git
+from .modules import compare_modules
 
 MAX_WHEEL_BYTES = 128 * 1024 * 1024
 MAX_METADATA_BYTES = 2 * 1024 * 1024
@@ -163,7 +164,9 @@ def observed(raw: bytes, project: dict) -> Declarations:
     return result
 
 
-def compare_wheel(root: Path, wheel: Path, revision: str | None = None) -> dict:
+def compare_wheel(
+    root: Path, wheel: Path, revision: str | None = None, *, package: str | None = None
+) -> dict:
     root = root.resolve(strict=True)
     if not checkout_root(root):
         raise ValueError("expected checkout root")
@@ -198,7 +201,7 @@ def compare_wheel(root: Path, wheel: Path, revision: str | None = None) -> dict:
                 "result": state,
             }
         )
-    return {
+    report: dict = {
         "schema_version": 1,
         "commit": commit,
         "project": name(project["name"]),
@@ -215,3 +218,11 @@ def compare_wheel(root: Path, wheel: Path, revision: str | None = None) -> dict:
         "requirements": rows,
         "matched": declared == packaged,
     }
+
+    if package is not None:
+        modules = compare_modules(root, commit, data, package)
+        report.update(package=package, metadata_match=report["matched"], modules=modules)
+        report["matched"] = report["metadata_match"] and all(
+            row["result"] == "equal" for row in modules
+        )
+    return report
