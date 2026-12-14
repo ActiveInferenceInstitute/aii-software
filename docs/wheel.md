@@ -71,3 +71,40 @@ reader checks the metadata member without extracting files, running
 package code or installing dependencies. It does not validate other
 archive members or prove a reproducible build. Retain separate evidence
 for dependency resolution, installed behavior and release approval.
+
+## Did the implementation change while the dependencies stayed the same?
+
+For an ordinary Python package under `src/`, add the import name to the
+comparison. Use the directory name, which may differ from the distribution
+name. For example, from this project run
+
+```sh
+uv build --wheel
+uv run --frozen aii-software wheel . dist/aii_software-0.1.0-py3-none-any.whl --package aii_software
+```
+
+The comparator uses the same commit and wheel bytes as the metadata
+check. It reads Git objects for the selected source directory in one
+batch and hashes the uncompressed Python members in memory. Compare a
+retained wheel with its original commit using `--commit`, then run again
+against HEAD. A local edit has no effect until committed.
+
+| Result | What to inspect |
+| --- | --- |
+| `metadata_match` true and `matched` false | Find a changed, additional or missing Python file in `modules`. |
+| `metadata_match` false and all module rows equal | Check profile and Python declarations. Identical modules can acquire different dependencies. |
+| `matched` true | The supported declarations and selected Python files agree. |
+
+Each module row gives the package-relative archive path, both SHA-256
+values and the result. A null digest identifies an absent side. The
+command returns 1 on differences and 2 when a comparison is unavailable.
+Omit `--package` to retain the original metadata-only report.
+
+This option requires a single top-level ASCII Python package name, a
+tracked `src/PACKAGE/__init__.py` and ordinary archive members under
+`PACKAGE/`. It declines ambiguous casing, duplicate module paths, source
+links and relocated Python library members. The limit per side is 2,048
+files and 32 MiB of Python source. The command compares bytes, so even
+line-ending changes matter. Compiled extensions, data, type stubs, other
+packages and entry points remain outside this check. Use the project's
+own installed tests for execution.

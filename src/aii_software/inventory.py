@@ -16,11 +16,11 @@ from .source_pins import Pin, source_match
 MAX_BYTES = 16 * 1024 * 1024
 
 
-def git(root: Path, *args: str) -> bytes:
+def git(root: Path, *args: str, payload: bytes | None = None) -> bytes:
     env = {key: val for key, val in os.environ.items() if not key.startswith("GIT_")}
     env.update(GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1")
     return subprocess.check_output(
-        ["git", "-C", str(root), *args], stderr=subprocess.PIPE, env=env, timeout=60
+        ["git", "-C", str(root), *args], stderr=subprocess.PIPE, env=env, timeout=60, input=payload
     )
 
 
