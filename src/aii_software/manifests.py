@@ -3,6 +3,7 @@
 import json
 import re
 import tomllib
+from hashlib import sha256
 from pathlib import PurePosixPath
 
 from packaging.requirements import InvalidRequirement, Requirement
@@ -114,13 +115,37 @@ def locked(name: str, version: str | None):
     return {"kind": "locked", "name": name, "version": version}
 
 
-def names(mapping: dict):
-    if not isinstance(mapping, dict):
-        raise TypeError("expected a dependency table")
-    for name in mapping:
-        if not IDENTIFIER.fullmatch(name):
-            raise ValueError("invalid dependency name")
-        yield name
+def named_declarations(data: dict, groups: tuple[str, ...], *, cargo: bool = False):
+    """Fingerprint the parsed value, without emitting a URL, path or registry."""
+    for scope in groups:
+        mapping = data.get(scope, {})
+        if not isinstance(mapping, dict):
+            raise TypeError("expected a dependency table")
+        for name, value in mapping.items():
+            if not IDENTIFIER.fullmatch(name):
+                raise ValueError("invalid dependency name")
+            if cargo and isinstance(value, dict):
+                # Cargo tables also carry flags, features, aliases and workspace inheritance.
+                if not value or not all(
+                    isinstance(item, (str, bool))
+                    or (isinstance(item, list) and all(isinstance(v, str) for v in item))
+                    for item in value.values()
+                ):
+                    raise ValueError("invalid Cargo dependency table")
+            elif scope == "compat" and isinstance(value, list):
+                if not value or not all(isinstance(item, str) for item in value):
+                    raise ValueError("invalid compatibility list")
+            elif not isinstance(value, str):
+                raise TypeError("expected a requirement string")
+            encoded = json.dumps(
+                value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+            ).encode("utf-8")
+            yield {
+                "kind": "declaration",
+                "name": name,
+                "scope": scope,
+                "declaration_sha256": sha256(encoded).hexdigest(),
+            }
 
 
 def parse(basename: str, content: str, catalog: Catalog):
@@ -157,21 +182,16 @@ def parse(basename: str, content: str, catalog: Catalog):
             yield record
     elif basename == "Cargo.toml":
         data = tomllib.loads(content)
-        for group in ("dependencies", "dev-dependencies", "build-dependencies"):
-            for name in names(data.get(group, {})):
-                yield {"kind": "declaration", "name": name, "scope": group}
+        yield from named_declarations(
+            data, ("dependencies", "dev-dependencies", "build-dependencies"), cargo=True
+        )
         if "workspace" in data or "target" in data:
             yield {"kind": "unsupported", "reason": "cargo-workspace-or-target"}
     elif basename == "package.json":
         data = json.loads(content, object_pairs_hook=unique_keys)
-        for group in (
-            "dependencies",
-            "devDependencies",
-            "peerDependencies",
-            "optionalDependencies",
-        ):
-            for name in names(data.get(group, {})):
-                yield {"kind": "declaration", "name": name, "scope": group}
+        yield from named_declarations(
+            data, ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
+        )
     elif basename == "package-lock.json":
         data = json.loads(content, object_pairs_hook=unique_keys)
         for key, item in data["packages"].items():
@@ -180,8 +200,7 @@ def parse(basename: str, content: str, catalog: Catalog):
                     item.get("name") or key.split("node_modules/")[-1], item.get("version")
                 )
     elif basename == "Project.toml":
-        for name in names(tomllib.loads(content).get("deps", {})):
-            yield {"kind": "declaration", "name": name, "scope": "deps"}
+        yield from named_declarations(tomllib.loads(content), ("deps", "compat"))
     elif basename == "Manifest.toml":
         for name, packages in tomllib.loads(content)["deps"].items():
             for package in packages:
