@@ -23,6 +23,11 @@ class Member:
     mode: int
     timestamp: str
     digest: str | None
+    ownership: tuple[int, int, str, str] | None = None
+
+    @property
+    def named_owner(self) -> bool:
+        return bool(self.ownership and (self.ownership[2] or self.ownership[3]))
 
 
 def _add(members: dict[str, Member], name: str, entry: Member) -> None:
@@ -92,14 +97,24 @@ def _source(data: bytes) -> dict[str, Member]:
                 with stream:
                     digest = sha256(stream.read()).hexdigest()
             stamp = str(item.pax_headers.get("mtime", item.mtime))
-            _add(members, item.name, Member(item.isdir(), stat.S_IMODE(item.mode), stamp, digest))
+            _add(
+                members,
+                item.name,
+                Member(
+                    item.isdir(),
+                    stat.S_IMODE(item.mode),
+                    stamp,
+                    digest,
+                    (item.uid, item.gid, item.uname, item.gname),
+                ),
+            )
         # A second tar stream would otherwise silently disappear from the inventory.
         if any(memoryview(raw)[archive.offset :]):
             raise ValueError
     return members
 
 
-def _read(path: Path) -> tuple[dict, dict[str, Member]]:
+def _read(path: Path) -> tuple[dict, dict[str, Member], bytes | None]:
     if path.is_symlink() or not path.is_file():
         raise ValueError
     with path.open("rb") as f:
@@ -131,13 +146,19 @@ def _read(path: Path) -> tuple[dict, dict[str, Member]]:
             if parent in members and not members[parent].directory:
                 raise ValueError
             parent = parent.rpartition("/")[0]
-    return {"format": kind, "sha256": sha256(data).hexdigest(), "members": len(members)}, members
+    # Compare the first gzip header only. Tar member times are separate.
+    gzip_mtime = data[4:8] if kind == "source" else None
+    return (
+        {"format": kind, "sha256": sha256(data).hexdigest(), "members": len(members)},
+        members,
+        gzip_mtime,
+    )
 
 
-def compare_payloads(before: Path, after: Path) -> dict:
+def compare_payloads(before: Path, after: Path, *, summary: bool = False) -> dict:
     """Compare archive identity separately from the selected logical member properties."""
-    a, left = _read(before)
-    b, right = _read(after)
+    a, left, first = _read(before)
+    b, right, second = _read(after)
     if a["format"] != b["format"]:
         raise ValueError
     both = sorted(left.keys() & right.keys())
@@ -149,7 +170,7 @@ def compare_payloads(before: Path, after: Path) -> dict:
         "modes": [k for k in both if left[k].mode != right[k].mode],
         "timestamps": [k for k in both if left[k].timestamp != right[k].timestamp],
     }
-    return {
+    result: dict = {
         "schema": "aii-software/payloads-v1",
         "before": a,
         "after": b,
@@ -158,3 +179,16 @@ def compare_payloads(before: Path, after: Path) -> dict:
         "same_payload": not any(v for k, v in changes.items() if k != "timestamps"),
         "changes": changes,
     }
+
+    if summary:
+        result["schema"] = "aii-software/payload-summary-v1"
+        result["changes"] = {key: len(entries) for key, entries in changes.items()}
+        result["source_metadata"] = None
+        if first is not None:
+            result["source_metadata"] = {
+                "first_gzip_mtime_changed": first != second,
+                "ownership_changes": sum(left[k].ownership != right[k].ownership for k in both),
+                "named_owners_before": sum(m.named_owner for m in left.values()),
+                "named_owners_after": sum(m.named_owner for m in right.values()),
+            }
+    return result
