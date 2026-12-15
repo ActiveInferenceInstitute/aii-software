@@ -9,6 +9,7 @@ from pathlib import Path
 from .catalog import load
 from .editions import compare_editions
 from .inventory import report
+from .payloads import compare_payloads
 from .propose import ProposalError, propose
 from .wheel import compare_wheel
 
@@ -32,6 +33,11 @@ def main(argv: list[str] | None = None) -> int:
     proposal.add_argument("--package", required=True)
     proposal.add_argument("--sha256", required=True, help="file digest from scan")
     proposal.add_argument("--catalog", required=True, type=Path)
+    pair = commands.add_parser(
+        "payloads", help="compare the raw hashes and members of two archives"
+    )
+    pair.add_argument("before", type=Path)
+    pair.add_argument("after", type=Path)
     wheel = commands.add_parser("wheel", help="compare a local wheel with committed requirements")
     wheel.add_argument("root", type=Path, metavar="REPO")
     wheel.add_argument("artifact", type=Path, metavar="WHEEL")
@@ -40,6 +46,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "payloads":
+            result = compare_payloads(args.before, args.after)
+            print(json.dumps(result, indent=2, sort_keys=True))
+            return 0 if result["byte_identical"] else 1
         if args.command == "compare":
             result = compare_editions(args.root, args.before, args.after)
             print(json.dumps(result, indent=2, sort_keys=True))
