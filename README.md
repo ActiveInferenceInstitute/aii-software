@@ -90,6 +90,13 @@ Add `--package aii_software` to the wheel command to compare the
 with the same commit. Two wheels can have identical requirements and
 contain different code.
 
+## Compare two package builds
+
+Use [the archive comparison](docs/payloads.md) to distinguish changed code,
+permission differences and timestamp drift in wheels and source tarballs.
+A raw digest difference returns a nonzero exit even if all selected member
+properties match.
+
 ## Check a proposal without changing a project
 
 This example copies **only** the pin into a temporary Git repository. It
