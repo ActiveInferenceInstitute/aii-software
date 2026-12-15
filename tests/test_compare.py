@@ -159,3 +159,48 @@ def test_unchanged_partial_file_and_removal_are_not_clean(commit_manifest, tmp_p
     assert result["before"]["unresolved"][0]["status"] == "partial"
     removed = result["changes"][-1]
     assert removed["change"] == "removed" and removed["removed"] is None
+
+
+@pytest.mark.parametrize(
+    ("path", "old", "new", "scope", "name"),
+    [
+        (
+            "package.json",
+            '{"devDependencies":{"@org/view":"^1"}}',
+            '{"devDependencies":{"@org/view":"^2"}}',
+            "devDependencies",
+            "@org/view",
+        ),
+        (
+            "Cargo.toml",
+            '[dev-dependencies]\nhelper="1"',
+            "[dev-dependencies]\nhelper={workspace=true}",
+            "dev-dependencies",
+            "helper",
+        ),
+        ("Project.toml", '[compat]\njulia="1.10"', '[compat]\njulia="1.11"', "compat", "julia"),
+        ("Project.toml", '[deps]\nModel="uuid-a"', '[deps]\nModel="uuid-b"', "deps", "Model"),
+    ],
+)
+def test_declaration_value_changes(commit_manifest, tmp_path, capsys, path, old, new, scope, name):
+    commit_manifest(path, old.encode())
+    previous = head(tmp_path)
+    commit_manifest(path, new.encode())
+    (change,) = compare(tmp_path, previous, capsys)["changes"]
+    (before,) = change["removed"]
+    (after,) = change["added"]
+    for entry in (before, after):
+        assert entry["count"] == 1
+        row = entry["record"]
+        assert (row["name"], row["scope"], row["kind"]) == (name, scope, "declaration")
+        assert len(row["declaration_sha256"]) == 64
+    assert before != after
+
+
+def test_cargo_reorder_keeps_value_digest(commit_manifest, tmp_path, capsys):
+    commit_manifest("Cargo.toml", b'[dependencies]\nx={features=["a","b"],version="1"}')
+    previous = head(tmp_path)
+    commit_manifest("Cargo.toml", b'[dependencies.x]\nversion="1"\nfeatures=["a","b"]')
+    (change,) = compare(tmp_path, previous, capsys)["changes"]
+    assert change["change"] == "modified"
+    assert change["added"] == change["removed"] == []
