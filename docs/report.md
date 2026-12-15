@@ -22,11 +22,11 @@ files from explicit local fixture directories without a revision claim.
 | Ecosystem | Inputs and scope |
 | --- | --- |
 | Python | `pyproject.toml` project, optional, build and dependency groups. Requirements and constraints files ending in `.txt` or `.in`. Package names and versions from `uv.lock` and `poetry.lock`. |
-| Node | `package.json` direct, development, peer and optional names. Modern `package-lock.json` package entries. Bun, pnpm and Yarn locks are identified only. |
+| Node | `package.json` direct, development, peer and optional declarations. Modern `package-lock.json` package entries. Bun, pnpm and Yarn locks are identified only. |
 | Lean | Lean 4 toolchain tag and Lake package revisions. |
-| Julia | Direct dependency names from `Project.toml` and package versions from modern `Manifest.toml`. |
+| Julia | Dependency identifiers and compatibility declarations from `Project.toml` and package versions from modern `Manifest.toml`. |
 | Containers | [Dockerfile bases and Compose service declarations](#trace-a-container-declaration). The scan is local and reads committed files at any depth. |
-| Rust | Direct, build and development names in `Cargo.toml` and versions in `Cargo.lock`. Target and workspace sections need manual review. |
+| Rust | Direct, build and development declarations in `Cargo.toml` and versions in `Cargo.lock`. Target and workspace sections need manual review. |
 
 Every recognized file has a repository-relative `path`, `ecosystem`, byte
 `sha256`, `status` and `records`. A file marked `parsed` was read within the
@@ -191,3 +191,25 @@ catalog matching and patch proposals.
 [Compare a wheel](wheel.md) to inspect the declarations an installer receives.
 This separate command checks one archive against one root project. Inventory
 records for locks and direct references retain their original meaning.
+
+## Reading changes to a named dependency
+
+A Node, Rust or Julia `declaration` record includes `name`, `scope` and
+`declaration_sha256`. The digest covers the parsed value in that scope,
+encoded as UTF-8 JSON with sorted object keys, literal Unicode and no
+extra whitespace. Map order and punctuation outside strings do not affect
+it. List order, version spelling and values inside a Cargo table do.
+Julia's `deps` and `compat` are separate scopes. A version bound on the
+Julia runtime can appear under `compat` without a matching `deps` entry.
+
+For example, changing a Cargo dependency from a version string to
+`{ workspace = true }` produces a removed record and an added one even if the
+package name stays the same. Inspect the workspace separately to learn
+the inherited requirement. The inventory does not resolve workspaces,
+interpret semver compatibility or infer which features were installed.
+
+This field was added to version 1 reports. Recompute both editions with
+the same tool revision before comparing stored reports. Raw declaration
+values can contain local paths or credentials. Only their digest is
+reported, and a guessed value can still be checked against that digest.
+Review reports before sharing them.
