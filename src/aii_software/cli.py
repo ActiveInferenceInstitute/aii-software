@@ -38,6 +38,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     pair.add_argument("before", type=Path)
     pair.add_argument("after", type=Path)
+    pair.add_argument(
+        "--summary", action="store_true", help="show counts without member or owner names"
+    )
     wheel = commands.add_parser("wheel", help="compare a local wheel with committed requirements")
     wheel.add_argument("root", type=Path, metavar="REPO")
     wheel.add_argument("artifact", type=Path, metavar="WHEEL")
@@ -47,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "payloads":
-            result = compare_payloads(args.before, args.after)
+            result = compare_payloads(args.before, args.after, summary=args.summary)
             print(json.dumps(result, indent=2, sort_keys=True))
             return 0 if result["byte_identical"] else 1
         if args.command == "compare":

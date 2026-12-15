@@ -95,7 +95,9 @@ contain different code.
 Use [the archive comparison](docs/payloads.md) to distinguish changed code,
 permission differences and timestamp drift in wheels and source tarballs.
 A raw digest difference returns a nonzero exit even if all selected member
-properties match.
+properties match. For a review that omits member paths and owner names,
+use `aii-software payloads --summary first/model.tar.gz second/model.tar.gz`.
+The summary still includes both artifact digests.
 
 ## Check a proposal without changing a project
 
