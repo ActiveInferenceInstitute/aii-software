@@ -52,3 +52,20 @@ switches branches, installs packages or requests missing blobs.
   Exit 1 retains the report with `complete: false` for incomplete coverage.
   Exit 2 indicates a failed comparison, such as a missing commit or a nested
   checkout path. An empty change list alone establishes no release property.
+
+## A dependency changed but its name stayed the same
+
+To see this on a historical Node project, use a CEREBRUM checkout with
+both revisions available. Run from the tool checkout.
+
+```sh
+uv run --frozen aii-software compare ../CEREBRUM \
+  --before e71f3927a7e426e7451000d75412f35350e99df2 \
+  --after 611373773367ff926976f5443e0aa7b72dc4b88a
+```
+
+In the `package.json` change, look for `@mermaid-js/mermaid-cli` under
+both `removed` and `added`. Its declaration digest changes. The
+[report reference](report.md#reading-changes-to-a-named-dependency)
+explains what the comparison includes. The same rule applies to Cargo
+member dependencies and Julia compatibility tables.
