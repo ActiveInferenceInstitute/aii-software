@@ -23,6 +23,34 @@ when those hashes differ, even if every member matches. Exit 2 indicates
 invalid input or an unsupported format and produces no comparison.
 Treat member names as potentially sensitive when sharing the report.
 
+## Share counts without paths
+
+```sh
+aii-software payloads --summary first/model-1.0.tar.gz second/model-1.0.tar.gz
+```
+
+The default `aii-software/payloads-v1` report lists changed paths.
+The optional `aii-software/payload-summary-v1` report replaces each
+list under `changes` with its length. Counts may overlap. A file can
+change both content and mode. Both views retain the original SHA-256
+digests, archive formats, member counts, comparison flags and exit codes.
+Check whether those digests are suitable for the intended audience.
+
+For source archives the summary also includes `source_metadata`.
+
+| Field | What it measures |
+| --- | --- |
+| `first_gzip_mtime_changed` | Whether the four time bytes in the first gzip header differ. Zero can mean an unspecified time. Other gzip headers and flags are outside this check. |
+| `ownership_changes` | Common member paths whose numeric user ID, group ID, user name or group name differs. Each affected entry counts once. |
+| `named_owners_before`, `named_owners_after` | Counts of entries with a nonempty stored user name or group name, including explicit directories. |
+
+The summary omits the names and numeric IDs themselves. A name such as
+`root` counts as a stored name. These counts establish neither a person's
+identity nor who built the distribution. For wheels `source_metadata` is
+`null`. Ownership and gzip time are outside `same_payload`. The comparison
+never rewrites the inputs, and equality of all reported metadata still
+leaves compression details and other headers unexamined.
+
 ## A controlled comparison
 
 The [FEP Formal experiment](https://github.com/ActiveInferenceInstitute/fep_formal/issues/308#issuecomment-7717509379)
