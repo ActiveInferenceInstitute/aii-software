@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 name = "aii-software"
-version = "0.1.0"
+version = "2026.12.16"
 description = "Offline dependency inventories and reviewable patch proposals across scientific repositories"
 readme = "README.md"
 requires-python = ">=3.11"
