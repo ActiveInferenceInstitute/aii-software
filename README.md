@@ -76,7 +76,7 @@ Python project at HEAD. For a historical build, give the full commit ID.
 
 ```sh
 uv build --wheel
-uv run --frozen aii-software wheel . dist/aii_software-0.1.0-py3-none-any.whl
+uv run --frozen aii-software wheel . dist/aii_software-2026.12.16-py3-none-any.whl
 ```
 
 The first command builds this project. The second reads the wheel without
@@ -135,6 +135,12 @@ candidate with the locked baseline. For a publication, keep the
 profile and figure inputs fixed while testing the effect on outputs.
 The [contributor guide](AGENTS.md) covers parser tests, refusal cases and
 wheel builds. See the [license](LICENSE) for redistribution terms.
+
+## Distribution versions
+
+The package uses the UTC release date. Git tags use `vYYYY.MM.DD` and Python metadata omits leading zeros. Further releases on the same day append `.1`, `.2` and so on. For example, the tag `v2027.01.04.1` corresponds to Python version `2027.1.4.1`. Earlier tags and published artifacts retain their original identities.
+
+This version names the auditor. Distribution metadata and lock entries reported for the package under review remain observations of that separate project.
 
 ## Active Inference Skills
 

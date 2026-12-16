@@ -8,7 +8,7 @@ resolution-markers = [
 
 [[package]]
 name = "aii-software"
-version = "0.1.0"
+version = "2026.12.16"
 source = { editable = "." }
 dependencies = [
     { name = "packaging" },
