@@ -1,0 +1,12 @@
+{
+  "anchors": [
+    "pyproject.toml",
+    "uv.lock",
+    "tests/test_distribution_version.py"
+  ],
+  "mode": "python",
+  "rationale": "The aii-software Python distribution follows the calendar tag. Its public interfaces and data formats keep independent compatibility identifiers.",
+  "repository": "ActiveInferenceInstitute/aii-software",
+  "schema": 1,
+  "tag": "v2026.12.16"
+}
