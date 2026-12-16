@@ -80,7 +80,7 @@ name. For example, from this project run
 
 ```sh
 uv build --wheel
-uv run --frozen aii-software wheel . dist/aii_software-0.1.0-py3-none-any.whl --package aii_software
+uv run --frozen aii-software wheel . dist/aii_software-2026.12.16-py3-none-any.whl --package aii_software
 ```
 
 The comparator uses the same commit and wheel bytes as the metadata
