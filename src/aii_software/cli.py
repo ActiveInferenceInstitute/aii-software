@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .catalog import load
+from .catalog import load, runtime_profiles
 from .editions import compare_editions
 from .inventory import report
 from .payloads import compare_payloads
@@ -20,6 +20,10 @@ def main(argv: list[str] | None = None) -> int:
     scan = commands.add_parser("scan", help="inventory each checkout's HEAD")
     scan.add_argument("roots", type=Path, nargs="+", metavar="REPO")
     scan.add_argument("--catalog", type=Path, help="curated candidate releases (JSON)")
+    scan.add_argument("--baseline-python", help="full Python version for the baseline profile")
+    scan.add_argument(
+        "--advancement-python", help="full Python version for the advancement profile"
+    )
     scan.add_argument(
         "--files", action="store_true", help="inspect top-level fixture files without Git"
     )
@@ -63,7 +67,21 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if result["matched"] else 1
         catalog, digest = load(args.catalog) if args.catalog else ({}, None)
         if args.command == "scan":
-            result = report(args.roots, catalog, digest, args.files)
+            profiles = None
+            if args.baseline_python is not None or args.advancement_python is not None:
+                if (
+                    args.baseline_python is None
+                    or args.advancement_python is None
+                    or digest is None
+                ):
+                    print(
+                        "aii-software: profile review requires --catalog, --baseline-python "
+                        "and --advancement-python",
+                        file=sys.stderr,
+                    )
+                    return 2
+                profiles = runtime_profiles(args.baseline_python, args.advancement_python)
+            result = report(args.roots, catalog, digest, args.files, profiles=profiles)
             print(json.dumps(result, indent=2, sort_keys=True))
         else:
             sys.stdout.write(propose(args.root, args.path, args.package, args.sha256, catalog))

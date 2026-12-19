@@ -3,6 +3,7 @@
 import json
 import re
 import tomllib
+from collections.abc import Callable
 from hashlib import sha256
 from pathlib import PurePosixPath
 
@@ -10,7 +11,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
-from .catalog import Catalog, describe, unique_keys
+from .catalog import Catalog, RuntimeProfiles, describe, describe_profiled, unique_keys
 from .containers import COMPOSE, DOCKER, compose, dockerfile
 from .source_pins import locked_pin
 
@@ -56,14 +57,7 @@ def ecosystem(path: str) -> str | None:
     return "python" if REQUIREMENTS.fullmatch(basename) else FORMATS.get(basename)
 
 
-def requirement(text: str, catalog: Catalog) -> dict:
-    try:
-        return describe(Requirement(text), catalog)
-    except InvalidRequirement:
-        return {"kind": "unsupported", "reason": "unsupported-requirement"}
-
-
-def requirements_entry(line: str, catalog: Catalog) -> dict:
+def requirements_entry(line: str, requirement: Callable[[str], dict]) -> dict:
     """Recognize whole-line evidence without stripping resolver options to obtain a pin."""
     if match := HASHED_PIN.fullmatch(line):
         name, version, digest = match.groups()
@@ -76,10 +70,10 @@ def requirements_entry(line: str, catalog: Catalog) -> dict:
     directive = line.split(maxsplit=1)[0].partition("=")[0]
     if directive in DIRECTIVES:
         return {"kind": "unsupported", "reason": DIRECTIVES[directive]}
-    return requirement(line, catalog)
+    return requirement(line)
 
 
-def declarations(data: dict, catalog: Catalog):
+def declarations(data: dict, requirement: Callable[[str], dict]):
     project = data.get("project", {})
     if "dependencies" in project.get("dynamic", []) or "optional-dependencies" in project.get(
         "dynamic", []
@@ -98,7 +92,7 @@ def declarations(data: dict, catalog: Catalog):
             raise TypeError("malformed dependency group")
         for index, text in enumerate(entries):
             record = (
-                requirement(text, catalog)
+                requirement(text)
                 if isinstance(text, str)
                 else {"kind": "unsupported", "reason": "nonstring-requirement"}
             )
@@ -148,7 +142,7 @@ def named_declarations(data: dict, groups: tuple[str, ...], *, cargo: bool = Fal
             }
 
 
-def parse(basename: str, content: str, catalog: Catalog):
+def parse(basename: str, content: str, requirement: Callable[[str], dict]):
     if DOCKER.fullmatch(basename):
         yield from dockerfile(content)
     elif COMPOSE.fullmatch(basename):
@@ -164,11 +158,11 @@ def parse(basename: str, content: str, catalog: Catalog):
             record = (
                 {"kind": "unsupported", "reason": "continuation"}
                 if skip
-                else requirements_entry(cleaned, catalog)
+                else requirements_entry(cleaned, requirement)
             )
             yield {"line": line, **record}
     elif basename == "pyproject.toml":
-        yield from declarations(tomllib.loads(content), catalog)
+        yield from declarations(tomllib.loads(content), requirement)
     elif basename in ("uv.lock", "poetry.lock", "Cargo.lock"):
         for package in tomllib.loads(content)["package"]:
             name = package["name"]
@@ -219,9 +213,19 @@ def parse(basename: str, content: str, catalog: Catalog):
         yield {"kind": "unsupported", "reason": "unsupported-format"}
 
 
-def interpret(path: str, data: bytes, catalog: Catalog) -> tuple[str, list[dict]]:
+def interpret(
+    path: str, data: bytes, catalog: Catalog, *, profiles: RuntimeProfiles | None = None
+) -> tuple[str, list[dict]]:
+    def requirement(text: str) -> dict:
+        try:
+            if profiles is not None:
+                return describe_profiled(text, catalog, profiles)
+            return describe(Requirement(text), catalog)
+        except InvalidRequirement:
+            return {"kind": "unsupported", "reason": "unsupported-requirement"}
+
     try:
-        records = list(parse(PurePosixPath(path).name, data.decode("utf-8-sig"), catalog))
+        records = list(parse(PurePosixPath(path).name, data.decode("utf-8-sig"), requirement))
     except (TypeError, AttributeError, KeyError, ValueError, RecursionError):
         return "invalid", []
     partial = any(item["kind"] in {"dynamic", "unsupported", "reference"} for item in records)
