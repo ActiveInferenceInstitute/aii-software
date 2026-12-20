@@ -19,6 +19,32 @@ equivalent package names, equivalent versions, local, development and
 prerelease versions are rejected. The largest version means the largest
 **in that input**.
 
+## Review declarations for both Python targets
+
+Pass the full versions you intend to use, including the patch components.
+For example, this reviews the same offline fixture and catalog under the
+baseline and advancement Python lines:
+
+```sh
+uv run --frozen aii-software scan --files --catalog examples/catalog.json \
+  --baseline-python 3.11.0 --advancement-python 3.15.0 examples/toy
+```
+
+Omit `--files` and pass trusted consumer checkout roots to review their
+committed inputs. Both profiles use the same commit and manifest digests
+for each checkout and the same catalog digest. Read `runtime_profiles` on
+each root Python requirement, separately for `baseline` and `advancement`.
+An excluded or unresolved declaration supplies no candidate for that profile.
+If either profile has a `patch_candidate`, resolve that proposed change
+separately in the consuming project. Even identical observations in the two
+columns are not a common upgrade recommendation.
+
+The [report reference](report.md#interpret-runtime-profile-results) describes
+the exclusion reasons and the marker inputs supported by this review.
+The review neither changes the original checkout nor resolves or installs
+anything. The consuming project owns installation, numerical replay and
+acceptance on each target.
+
 ## Compare two environments
 
 | Evidence | Locked baseline | Candidate |

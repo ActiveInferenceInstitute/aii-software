@@ -1,9 +1,11 @@
 """Load the explicitly approved candidate set. Never consult a live index."""
 
 import json
+import re
 from hashlib import sha256
 from pathlib import Path
 
+from packaging.markers import Marker, UndefinedComparison
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import Version
@@ -11,6 +13,57 @@ from packaging.version import Version
 from .source_pins import declared_pin
 
 Catalog = dict[str, list[Version]]
+RuntimeProfiles = dict[str, dict[str, str]]
+
+# Skip entire quoted literals; a word in a literal is not a marker input.
+MARKER_TOKEN = re.compile(r"""'[^']*'|"[^"]*"|([A-Za-z_][A-Za-z0-9_.]*)""")
+PYTHON_INPUTS = {"python_version", "python_full_version"}
+MARKER_OPERATORS = {"and", "in", "not", "or"}
+
+
+def runtime_profiles(baseline: str, advancement: str) -> RuntimeProfiles:
+    values = {}
+    versions = [Version(value) for value in (baseline, advancement)]
+    for label, value, version in zip(
+        ("baseline", "advancement"), (baseline, advancement), versions, strict=True
+    ):
+        if (
+            value != str(version)
+            or len(version.release) != 3
+            or version.epoch
+            or version.local
+            or version.is_postrelease
+        ):
+            raise ValueError("expected a canonical full Python version")
+        values[label] = {
+            "python_version": f"{version.major}.{version.minor}",
+            "python_full_version": value,
+        }
+    if versions[0] >= versions[1]:
+        raise ValueError("advancement Python must be newer than baseline Python")
+    return values
+
+
+def _applicability(
+    marker: Marker | None,
+    inputs: set[str],
+    unsupported_operands: bool,
+    environment: dict[str, str],
+) -> dict:
+    if marker is not None:
+        # Marker.evaluate fills omitted keys from the host, which is not a reviewed target.
+        if inputs - PYTHON_INPUTS or inputs - environment.keys():
+            return {"applicability": "unresolved", "reason": "unknown-marker-input"}
+        if unsupported_operands:
+            return {"applicability": "unresolved", "reason": "unsupported-marker-comparison"}
+        try:
+            applies = marker.evaluate(environment)
+        except (UndefinedComparison, ValueError):
+            # Version conversion can fail with InvalidVersion or a plain ValueError.
+            return {"applicability": "unresolved", "reason": "unsupported-marker-comparison"}
+        if not applies:
+            return {"applicability": "excluded", "reason": "marker-false"}
+    return {"applicability": "active"}
 
 
 def unique_keys(pairs: list[tuple]) -> dict:
@@ -69,6 +122,34 @@ def patch_candidate(current: Version, versions: list[Version]) -> Version | None
 
 
 def describe(req: Requirement, catalog: Catalog) -> dict:
+    return _describe(req, catalog)
+
+
+def describe_profiled(text: str, catalog: Catalog, profiles: RuntimeProfiles) -> dict:
+    return _describe(Requirement(text), catalog, profiles, text.partition(";")[2])
+
+
+def _catalog_fields(req: Requirement, candidates: list[Version], pin: str | None) -> dict:
+    spec = req.specifier
+    fields = {
+        "catalog_max": str(candidates[-1]),
+        "highest_satisfying": next(
+            (str(v) for v in reversed(candidates) if spec.contains(v)), None
+        ),
+    }
+    if pin is not None and not req.extras:
+        patch = patch_candidate(Version(pin), candidates)
+        if patch:
+            fields["patch_candidate"] = str(patch)
+    return fields
+
+
+def _describe(
+    req: Requirement,
+    catalog: Catalog,
+    profiles: RuntimeProfiles | None = None,
+    marker_source: str = "",
+) -> dict:
     name = canonicalize_name(req.name)
     if req.url:
         return {
@@ -88,14 +169,47 @@ def describe(req: Requirement, catalog: Catalog) -> dict:
         "conditional": bool(req.marker),
         "extras": sorted(req.extras),
     }
-    if req.marker or name not in catalog:
+    pin_version = pin.version if exact and pin is not None else None
+    candidates = catalog.get(name)
+    if profiles is None:
+        if not req.marker and candidates:
+            item.update(_catalog_fields(req, candidates, pin_version))
         return item
-    candidates = catalog[name]
-    item["catalog_max"] = str(candidates[-1])
-    compatible = [v for v in candidates if spec.contains(v)]
-    item["highest_satisfying"] = str(compatible[-1]) if compatible else None
-    if exact and pin is not None and not req.extras:
-        patch = patch_candidate(Version(pin.version), candidates)
-        if patch:
-            item["patch_candidate"] = str(patch)
+
+    # Requirement has already parsed the marker, so each comparison contributes
+    # exactly two operand tokens, regardless of grouping or operator.
+    operands = (
+        match[1]
+        for match in MARKER_TOKEN.finditer(marker_source)
+        if match[1] not in MARKER_OPERATORS
+    )
+    inputs: set[str] = set()
+    unsupported_operands = False
+    for left, right in zip(operands, operands, strict=True):
+        if left is not None:
+            inputs.add(left)
+        if right is not None:
+            inputs.add(right)
+        # packaging assumes exactly one variable; other forms may miscompare
+        # or look up a literal as an environment key.
+        unsupported_operands |= (left is None) == (right is None)
+
+    results = item["runtime_profiles"] = {}
+    active = None
+    for label, environment in profiles.items():
+        decision = results[label] = _applicability(
+            req.marker, inputs, unsupported_operands, environment
+        )
+        if decision["applicability"] != "active":
+            continue
+        if active is None:
+            if candidates:
+                active = _catalog_fields(req, candidates, pin_version)
+                if active["highest_satisfying"] is None:
+                    active["reason"] = "no-satisfying-version"
+                if "patch_candidate" in active:
+                    active["resolution_required"] = True
+            else:
+                active = {"reason": "not-in-catalog"}
+        decision.update(active)
     return item
