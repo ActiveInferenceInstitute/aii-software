@@ -1,10 +1,13 @@
 import json
 import subprocess
+import sys
 from hashlib import sha256
 
 import pytest
+from packaging.markers import Marker, UndefinedComparison
 from packaging.version import Version
 
+from aii_software.catalog import runtime_profiles
 from aii_software.cli import main
 from aii_software.inventory import scan
 from aii_software.propose import ProposalError, propose
@@ -96,6 +99,182 @@ def test_inventory_uses_tracked_commit_and_not_evidence_for_candidates(repo):
         propose(repo, "archive/requirements.txt", "A", old, CATALOG)
     with pytest.raises(ProposalError):
         propose(repo, FILE, "A", old, CATALOG)
+
+
+def test_runtime_review_keeps_versions_and_resolution_profile_specific(repo, tmp_path, capsys):
+    path = repo / FILE
+    committed = (
+        b'a==1.2.0; python_version < "3.15"\n'
+        b'a==2.0.0; python_version >= "3.15" and python_full_version >= "3.15.1"\n'
+        b'a==3.0.0; python_full_version >= "3.15.2"\n'
+        b'a==4.0.0; python_version >= "3.15" or sys_platform == "linux"\n'
+        b'a==5.0.0; extra == ""\n'
+        b"a==1.2.0; python_version == python_version\n"
+        b'a==1.2.0; "x" == "x"\n'
+        b"missing>=1\n"
+    )
+    path.write_bytes(committed)
+    (repo / "archive").mkdir()
+    (repo / "archive" / FILE).write_bytes(committed)
+    (repo / "pyproject.toml").write_text('[project]\ndependencies = ["a>10"]\n')
+    commit(repo)
+    revision = git(repo, "rev-parse", "HEAD")
+    path.write_bytes(b"a==7.0.0\n")
+    git(repo, "add", FILE)
+    path.write_bytes(b"a==8.0.0\n")
+    untracked = repo / "constraints.txt"
+    untracked.write_bytes(b"a==9.0.0\n")
+    before = git(repo, "status", "--porcelain")
+    index = git(repo, "show", ":" + FILE)
+
+    catalog = tmp_path / "snapshot.json"
+    catalog.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "python": {"a": ["1.2.0", "1.2.1", "2.0.0", "2.0.1", "3.0.0", "4.0.1", "5.0.1"]},
+            }
+        )
+    )
+    assert (
+        main(
+            [
+                "scan",
+                str(repo),
+                "--catalog",
+                str(catalog),
+                "--baseline-python",
+                "3.11.9",
+                "--advancement-python",
+                "3.15.1",
+            ]
+        )
+        == 0
+    )
+    report = json.loads(capsys.readouterr().out)
+    assert report["catalog_sha256"] == sha256(catalog.read_bytes()).hexdigest()
+    assert report["runtime_review"]["profiles"] == {
+        "baseline": {"python_version": "3.11", "python_full_version": "3.11.9"},
+        "advancement": {"python_version": "3.15", "python_full_version": "3.15.1"},
+    }
+    assert set(report["runtime_review"]["consumer_checks_required"]) == {
+        "resolution",
+        "installation",
+        "numerical-replay",
+        "acceptance",
+    }
+    reviewed = report["repositories"][0]
+    assert reviewed["commit"] == revision.decode().strip()
+    assert {entry["path"] for entry in reviewed["files"]} == {
+        "archive/requirements.txt",
+        "pyproject.toml",
+        FILE,
+    }
+    archive, project, source = reviewed["files"]
+    assert source["sha256"] == archive["sha256"] == sha256(committed).hexdigest()
+    assert "runtime_profiles" not in archive["records"][1]
+    assert all("patch_candidate" not in row for row in source["records"])
+    baseline, advancement, later, platform, extra, two_variables, two_literals, missing = (
+        row["runtime_profiles"] for row in source["records"]
+    )
+    excluded = {"applicability": "excluded", "reason": "marker-false"}
+    unresolved = {"applicability": "unresolved", "reason": "unknown-marker-input"}
+    assert baseline["baseline"]["highest_satisfying"] == "1.2.0"
+    assert baseline["baseline"]["patch_candidate"] == "1.2.1"
+    assert baseline["advancement"] == advancement["baseline"] == excluded
+    assert advancement["advancement"]["highest_satisfying"] == "2.0.0"
+    assert advancement["advancement"]["patch_candidate"] == "2.0.1"
+    assert advancement["advancement"]["resolution_required"]
+    assert later == {"baseline": excluded, "advancement": excluded}
+    assert platform == extra == {"baseline": unresolved, "advancement": unresolved}
+    unsupported = {"applicability": "unresolved", "reason": "unsupported-marker-comparison"}
+    assert two_variables == two_literals == {"baseline": unsupported, "advancement": unsupported}
+    for label in ("baseline", "advancement"):
+        assert missing[label] == {"applicability": "active", "reason": "not-in-catalog"}
+        range_result = project["records"][0]["runtime_profiles"][label]
+        assert range_result["highest_satisfying"] is None
+        assert range_result["reason"] == "no-satisfying-version"
+
+    assert path.read_bytes() == b"a==8.0.0\n"
+    assert untracked.read_bytes() == b"a==9.0.0\n"
+    assert git(repo, "show", ":" + FILE) == index == b"a==7.0.0\n"
+    assert git(repo, "show", "HEAD:" + FILE) == committed
+    assert git(repo, "rev-parse", "HEAD") == revision
+    assert git(repo, "status", "--porcelain") == before
+
+
+@pytest.mark.parametrize(
+    "marker_source",
+    [
+        pytest.param('"unknown" == python_version', id="reversed-non-version"),
+        pytest.param(f'python_version >= "{"9" * 4301}"', id="oversized-version-component"),
+    ],
+)
+def test_runtime_review_keeps_manifest_after_invalid_version_marker(repo, marker_source):
+    (repo / FILE).write_text(f"demo==1.2.0; {marker_source}\na==1.2.0\n")
+    commit(repo)
+
+    profiles = runtime_profiles("3.11.9", "3.15.1")
+    marker = Marker(marker_source)
+    expected = {}
+    original_limit = sys.get_int_max_str_digits()
+    try:
+        sys.set_int_max_str_digits(4300)
+        (source,) = scan(repo, CATALOG, profiles=profiles)["files"]
+        for label, environment in profiles.items():
+            try:
+                applies = marker.evaluate(environment)
+            except (UndefinedComparison, ValueError):
+                expected[label] = {
+                    "applicability": "unresolved",
+                    "reason": "unsupported-marker-comparison",
+                }
+            else:
+                assert not applies
+                expected[label] = {"applicability": "excluded", "reason": "marker-false"}
+    finally:
+        sys.set_int_max_str_digits(original_limit)
+    assert source["status"] == "parsed"
+    conditional, ordinary = source["records"]
+    assert (conditional["line"], conditional["name"], conditional["constraint"]) == (
+        1,
+        "demo",
+        "==1.2.0",
+    )
+    assert conditional["conditional"]
+    assert conditional["runtime_profiles"] == expected
+    assert (ordinary["line"], ordinary["name"]) == (2, "a")
+    for label in profiles:
+        pin = ordinary["runtime_profiles"][label]
+        assert pin["applicability"] == "active"
+        assert pin["patch_candidate"] == "1.2.3"
+        assert pin["resolution_required"] is True
+
+
+@pytest.mark.parametrize(
+    ("baseline", "advancement", "with_catalog"),
+    [
+        ("3.11.9", None, True),
+        (None, "3.15.1", True),
+        ("3.11.9", "3.15.1", False),
+        ("3.11", "3.15.1", True),
+        ("3.15.1", "3.11.9", True),
+    ],
+)
+def test_runtime_review_requires_two_explicit_ordered_profiles(
+    repo, tmp_path, capsys, baseline, advancement, with_catalog
+):
+    args = ["scan", str(repo)]
+    if with_catalog:
+        catalog = tmp_path / "snapshot.json"
+        catalog.write_text('{"schema_version": 1, "python": {}}')
+        args += ["--catalog", str(catalog)]
+    if baseline is not None:
+        args += ["--baseline-python", baseline]
+    if advancement is not None:
+        args += ["--advancement-python", advancement]
+    assert main(args) == 2
+    assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize(

@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 
-from .catalog import Catalog
+from .catalog import Catalog, RuntimeProfiles
 from .manifests import ecosystem, interpret
 from .source_pins import Pin, source_match
 
@@ -116,7 +116,14 @@ def compare(files: list[dict]):
             item["uv_match"] = "all" if all(match) else ("some" if any(match) else "none")
 
 
-def scan(root: Path, catalog: Catalog, files: bool = False, *, revision: str | None = None) -> dict:
+def scan(
+    root: Path,
+    catalog: Catalog,
+    files: bool = False,
+    *,
+    revision: str | None = None,
+    profiles: RuntimeProfiles | None = None,
+) -> dict:
     root = root.resolve(strict=True)
     if files:
         if revision is not None:
@@ -128,10 +135,13 @@ def scan(root: Path, catalog: Catalog, files: bool = False, *, revision: str | N
         contents = tree(root, commit)
     manifests = []
     for path, status, data in contents:
+        at_root = "/" not in path
         status, records = (
             (status, [])
             if data is None
-            else interpret(path, data, catalog if "/" not in path else {})
+            else interpret(
+                path, data, catalog if at_root else {}, profiles=profiles if at_root else None
+            )
         )
         manifests.append(
             {
@@ -163,9 +173,17 @@ def divergence(repositories: list[dict]) -> dict:
     }
 
 
-def report(roots: list[Path], catalog: Catalog, digest: str | None, files: bool) -> dict:
+def report(
+    roots: list[Path],
+    catalog: Catalog,
+    digest: str | None,
+    files: bool,
+    *,
+    profiles: RuntimeProfiles | None = None,
+) -> dict:
     repositories = sorted(
-        (scan(root, catalog, files) for root in roots), key=lambda r: r["repository"]
+        (scan(root, catalog, files, profiles=profiles) for root in roots),
+        key=lambda r: r["repository"],
     )
     if len({repo["repository"] for repo in repositories}) != len(repositories):
         raise ValueError("repository names must be unique")
@@ -174,6 +192,21 @@ def report(roots: list[Path], catalog: Catalog, digest: str | None, files: bool)
     return {
         "schema_version": 1,
         "catalog_sha256": digest,
+        **(
+            {
+                "runtime_review": {
+                    "profiles": profiles,
+                    "consumer_checks_required": [
+                        "resolution",
+                        "installation",
+                        "numerical-replay",
+                        "acceptance",
+                    ],
+                }
+            }
+            if profiles is not None
+            else {}
+        ),
         "observed_pin_divergence": divergence(repositories),
         "repositories": repositories,
         "summary": {
