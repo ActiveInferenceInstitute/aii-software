@@ -8,7 +8,7 @@ from packaging.version import Version
 from aii_software.catalog import load
 from aii_software.cli import main
 from aii_software.inventory import report
-from aii_software.manifests import interpret
+from aii_software.manifests import ecosystem, interpret
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
@@ -66,6 +66,24 @@ def test_manifest_adapters(path, text, expected):
     status, rows = interpret(path, text.encode(), {})
     assert status == "parsed"
     assert rows[0]["name"] == expected
+
+
+def test_prefixed_requirements_and_constraints_files_are_read():
+    for path in ("dev-requirements.txt", "test-requirements.in", "build.constraints.txt"):
+        status, rows = interpret(path, b"foo==1.2.3\n", {})
+        assert status == "parsed"
+        assert rows[0]["name"] == "foo"
+    # An ordinary text file is still not a Python manifest.
+    assert ecosystem("notes.txt") is None
+
+
+def test_prefix_only_requirements_file_is_inventoried(tmp_path):
+    (tmp_path / "dev-requirements.txt").write_text("foo==1.2.3\n")
+    result = report([tmp_path], {}, None, True)
+    assert result["summary"]["repositories_without_manifests"] == 0
+    (file,) = result["repositories"][0]["files"]
+    assert file["path"] == "dev-requirements.txt"
+    assert file["records"][0]["name"] == "foo"
 
 
 def test_references_and_unsupported_inputs_are_explicit():

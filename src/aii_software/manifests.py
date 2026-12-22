@@ -31,7 +31,9 @@ FORMATS = {
     "lean-toolchain": "lean",
     "lake-manifest.json": "lean",
 }
-REQUIREMENTS = re.compile(r"(?:requirements|constraints)(?:[-_.][\w.-]+)?\.(?:txt|in)")
+REQUIREMENTS = re.compile(
+    r"(?:[\w.-]+[-_.])?(?:requirements|constraints)(?:[-_.][\w.-]+)?\.(?:txt|in)"
+)
 IDENTIFIER = re.compile(r"(?:@[\w.-]+/)?[\w.-]+")
 TAG = re.compile(r"[\w.+!~-]+")
 # One ordinary release and one digest on the same physical line. No options or markers.
