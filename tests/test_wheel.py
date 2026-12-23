@@ -206,3 +206,19 @@ def test_compare_final_wheel_fields_even_if_builds_may_vary(
     assert main(["wheel", str(tmp_path), str(wheel(tmp_path, data))]) == 0
     data = data.replace(b"utility>=3", b"utility>=2")
     assert main(["wheel", str(tmp_path), str(wheel(tmp_path, data))]) == 1
+
+
+def test_dotted_distribution_name_accepts_normalized_dist_info(tmp_path):
+    """packaging accepts `my.pkg-1.0`; its dist-info directory is `my_pkg-1.0`."""
+    from aii_software.wheel import metadata
+
+    artifact = tmp_path / "my.pkg-1.0-py3-none-any.whl"
+    headers = b"Metadata-Version: 2.4\nName: my-pkg\nVersion: 1.0\n"
+    with zipfile.ZipFile(artifact, "w") as archive:
+        archive.writestr("my_pkg-1.0.dist-info/METADATA", headers)
+
+    data, returned = metadata(artifact, {"name": "my.pkg", "version": "1.0"})
+
+    assert returned == headers
+    assert data == artifact.read_bytes()
+
