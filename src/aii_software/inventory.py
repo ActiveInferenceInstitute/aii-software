@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 
@@ -49,7 +50,7 @@ def resolve_commit(root: Path, revision: str | None) -> str:
     return commit
 
 
-def tree(root: Path, commit: str):
+def tree(root: Path, commit: str) -> Iterator[tuple[str, str | None, bytes | None]]:
     for entry in git(root, "ls-tree", "-rlz", commit).split(b"\0"):
         if not entry:
             continue
@@ -69,7 +70,7 @@ def tree(root: Path, commit: str):
             yield name, None, git(root, "cat-file", "blob", oid.decode("ascii"))
 
 
-def fixture(root: Path):
+def fixture(root: Path) -> Iterator[tuple[str, str | None, bytes | None]]:
     """For supplied top-level example files, without Git provenance."""
     for path in sorted(root.iterdir()):
         if not ecosystem(path.name):
@@ -82,7 +83,7 @@ def fixture(root: Path):
             yield path.name, None, path.read_bytes()
 
 
-def compare(files: list[dict]):
+def compare(files: list[dict]) -> None:
     """Consume temporary source keys, keeping duplicate lock rows visible to the comparison."""
     pins: dict[tuple[PurePosixPath, str], list[Pin | None]] = defaultdict(list)
     by_folder: dict[PurePosixPath, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
