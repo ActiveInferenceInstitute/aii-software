@@ -124,8 +124,8 @@ def metadata(wheel: Path, project: dict) -> tuple[bytes, bytes]:
                 raise ValueError
             if stat.S_ISLNK(entries[0].external_attr >> 16):
                 raise ValueError
-            dist, ver = wheel.name.split("-")[:2]
-            if entries[0].filename != f"{dist}-{ver}.dist-info/METADATA":
+            expected = f"{str(pkg).replace('-', '_')}-{version}.dist-info/METADATA"
+            if entries[0].filename != expected:
                 raise ValueError
             if entries[0].compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
                 raise ValueError
