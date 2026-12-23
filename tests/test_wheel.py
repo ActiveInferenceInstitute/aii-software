@@ -221,4 +221,3 @@ def test_dotted_distribution_name_accepts_normalized_dist_info(tmp_path):
 
     assert returned == headers
     assert data == artifact.read_bytes()
-
