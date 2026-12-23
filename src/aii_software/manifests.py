@@ -3,7 +3,7 @@
 import json
 import re
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from hashlib import sha256
 from pathlib import PurePosixPath
 
@@ -14,6 +14,9 @@ from packaging.version import Version
 from .catalog import Catalog, RuntimeProfiles, describe, describe_profiled, unique_keys
 from .containers import COMPOSE, DOCKER, compose, dockerfile
 from .source_pins import locked_pin
+
+# One manifest record: a kind plus the fields that belong to that kind.
+Record = dict[str, object]
 
 FORMATS = {
     "pyproject.toml": "python",
@@ -75,7 +78,7 @@ def requirements_entry(line: str, requirement: Callable[[str], dict]) -> dict:
     return requirement(line)
 
 
-def declarations(data: dict, requirement: Callable[[str], dict]):
+def declarations(data: dict, requirement: Callable[[str], dict]) -> Iterator[Record]:
     project = data.get("project", {})
     if "dependencies" in project.get("dynamic", []) or "optional-dependencies" in project.get(
         "dynamic", []
@@ -101,7 +104,7 @@ def declarations(data: dict, requirement: Callable[[str], dict]):
             yield {"scope": scope, "index": index, **record}
 
 
-def locked(name: str, version: str | None):
+def locked(name: str, version: str | None) -> Record:
     if not IDENTIFIER.fullmatch(name):
         return {"kind": "unsupported", "reason": "lock-name"}
     if version is None:
@@ -111,7 +114,9 @@ def locked(name: str, version: str | None):
     return {"kind": "locked", "name": name, "version": version}
 
 
-def named_declarations(data: dict, groups: tuple[str, ...], *, cargo: bool = False):
+def named_declarations(
+    data: dict, groups: tuple[str, ...], *, cargo: bool = False
+) -> Iterator[Record]:
     """Fingerprint the parsed value, without emitting a URL, path or registry."""
     for scope in groups:
         mapping = data.get(scope, {})
@@ -144,7 +149,7 @@ def named_declarations(data: dict, groups: tuple[str, ...], *, cargo: bool = Fal
             }
 
 
-def parse(basename: str, content: str, requirement: Callable[[str], dict]):
+def parse(basename: str, content: str, requirement: Callable[[str], dict]) -> Iterator[Record]:
     if DOCKER.fullmatch(basename):
         yield from dockerfile(content)
     elif COMPOSE.fullmatch(basename):
