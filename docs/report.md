@@ -1,7 +1,8 @@
 # Reading a version inventory
 
 `aii-software scan` emits a single JSON document to standard output. Version 1
-has five fields.
+has five standard fields and adds `runtime_review` when comparing Python
+profiles.
 
 | Field | Meaning |
 | --- | --- |
@@ -139,6 +140,41 @@ Exit 0 means the report was emitted, even if some inputs require review.
 Exit 2 signals a rejected request or read failure. Inspect the status counts
 and the project-specific checks before treating the inventory as evidence.
 
+
+## Interpret runtime profile results
+
+Request a [two-profile scan](advancement.md#review-declarations-for-both-python-targets)
+with `--catalog`, `--baseline-python` and `--advancement-python`. The
+top-level `runtime_review` records both environments and the required
+consumer checks. Parsed root Python pins, ranges and unconstrained
+requirements store catalog observations inside `runtime_profiles` rather
+than on the row itself. The ordinary summary's `patch_candidates` count
+does not count these profile-specific observations. Nested records, locks,
+direct references and hashed requirements retain their ordinary evidence
+without profile-specific candidates.
+
+| Applicability | Meaning |
+| --- | --- |
+| `active` | Unconditional or the declaration's marker is true for the supplied Python. `not-in-catalog` indicates no release set for that package; `no-satisfying-version` means the catalog has releases but none match the unchanged constraint. |
+| `excluded` | `marker-false`: the declaration does not apply for this Python target. |
+| `unresolved` | `unknown-marker-input` or `unsupported-marker-comparison`: no conclusion from this marker. |
+
+The only supplied marker values are `python_version` (major and minor) and
+`python_full_version`. A marker mentioning another input stays unresolved,
+even in a branch with an otherwise decisive Python comparison. The review
+does not borrow platform, implementation or extra values from the host.
+A comparison between two marker variables or between two literals leaves
+that declaration unresolved without affecting other declarations.
+The catalog lists versions, not release metadata; the review does not check
+project or release `Requires-Python`, available artifacts, or whether the
+combined declarations can resolve.
+
+A profile's `highest_satisfying` describes the existing specifier.
+A `patch_candidate` instead describes a potential pin change and sets
+`resolution_required`. A candidate in one profile is not promoted to the
+other or combined into a common upgrade. The consuming project must
+independently resolve, install, replay numerical results and accept any
+change; none of those checks is performed by this report.
 
 ## Trace a container declaration
 
