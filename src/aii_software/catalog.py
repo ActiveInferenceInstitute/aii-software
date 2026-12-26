@@ -169,6 +169,12 @@ def _describe(
         "conditional": bool(req.marker),
         "extras": sorted(req.extras),
     }
+    if req.marker is not None:
+        # Keep escaped lone surrogates in literals JSON-escaped in the digest input.
+        encoded = json.dumps(str(req.marker), ensure_ascii=False).encode(
+            "utf-8", "backslashreplace"
+        )
+        item["declaration_sha256"] = sha256(encoded).hexdigest()
     pin_version = pin.version if exact and pin is not None else None
     candidates = catalog.get(name)
     if profiles is None:

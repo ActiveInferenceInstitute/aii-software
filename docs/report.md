@@ -240,6 +240,15 @@ it. List order, version spelling and values inside a Cargo table do.
 Julia's `deps` and `compat` are separate scopes. A version bound on the
 Julia runtime can appear under `compat` without a matching `deps` entry.
 
+Conditional Python pins, ranges and unconstrained requirements also carry
+`declaration_sha256`. Their digest covers only the normalized marker as a
+JSON string, not the constraint or extras reported separately. Changing a
+Python version threshold produces a removed record and an added one.
+Whitespace outside marker literals and a change of quote style alone do
+not affect the digest. The digest does not evaluate the condition, and the
+report does not expose the marker expression. Unconditional requirements,
+direct references, hashed pins and lock rows do not gain this field.
+
 For example, changing a Cargo dependency from a version string to
 `{ workspace = true }` produces a removed record and an added one even if the
 package name stays the same. Inspect the workspace separately to learn
