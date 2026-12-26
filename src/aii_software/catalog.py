@@ -17,6 +17,7 @@ RuntimeProfiles = dict[str, dict[str, str]]
 
 # Skip entire quoted literals; a word in a literal is not a marker input.
 MARKER_TOKEN = re.compile(r"""'[^']*'|"[^"]*"|([A-Za-z_][A-Za-z0-9_.]*)""")
+MARKER_ITEM = re.compile(rf"{MARKER_TOKEN.pattern}|\S")
 PYTHON_INPUTS = {"python_version", "python_full_version"}
 MARKER_OPERATORS = {"and", "in", "not", "or"}
 
@@ -121,12 +122,14 @@ def patch_candidate(current: Version, versions: list[Version]) -> Version | None
     )
 
 
-def describe(req: Requirement, catalog: Catalog) -> dict:
-    return _describe(req, catalog)
-
-
-def describe_profiled(text: str, catalog: Catalog, profiles: RuntimeProfiles) -> dict:
-    return _describe(Requirement(text), catalog, profiles, text.partition(";")[2])
+def _marker_digest(source: str) -> str:
+    # Keep quoted values distinct from syntax, even when a literal contains
+    # another quote style or looks like a complete marker expression.
+    items: list[str | list[str]] = []
+    for match in MARKER_ITEM.finditer(source):
+        token = match[0]
+        items.append([token[1:-1]] if token[0] in "\"'" else token)
+    return sha256(json.dumps(items, separators=(",", ":")).encode("ascii")).hexdigest()
 
 
 def _catalog_fields(req: Requirement, candidates: list[Version], pin: str | None) -> dict:
@@ -144,12 +147,8 @@ def _catalog_fields(req: Requirement, candidates: list[Version], pin: str | None
     return fields
 
 
-def _describe(
-    req: Requirement,
-    catalog: Catalog,
-    profiles: RuntimeProfiles | None = None,
-    marker_source: str = "",
-) -> dict:
+def describe(text: str, catalog: Catalog, profiles: RuntimeProfiles | None = None) -> dict:
+    req = Requirement(text)
     name = canonicalize_name(req.name)
     if req.url:
         return {
@@ -169,6 +168,9 @@ def _describe(
         "conditional": bool(req.marker),
         "extras": sorted(req.extras),
     }
+    marker_source = text.partition(";")[2] if req.marker is not None else ""
+    if req.marker is not None:
+        item["declaration_sha256"] = _marker_digest(marker_source)
     pin_version = pin.version if exact and pin is not None else None
     candidates = catalog.get(name)
     if profiles is None:

@@ -197,6 +197,49 @@ def test_declaration_value_changes(commit_manifest, tmp_path, capsys, path, old,
     assert before != after
 
 
+@pytest.mark.parametrize(
+    ("path", "template"),
+    [
+        ("requirements.txt", b"engine==2; %s\n"),
+        ("pyproject.toml", b'[project]\ndependencies=["""engine==2; %s"""]\n'),
+    ],
+)
+def test_python_marker_changes(commit_manifest, tmp_path, capsys, path, template):
+    commit_manifest(path, template % b'python_version < "3.12"')
+    original = head(tmp_path)
+    commit_manifest(path, template % b"python_version  <  '3.12'")
+    reformatted = head(tmp_path)
+    (formatting,) = compare(tmp_path, original, capsys)["changes"]
+    assert formatting["change"] == "modified"
+    assert formatting["added"] == formatting["removed"] == []
+
+    commit_manifest(path, template % b"python_version  <  '3.13'")
+    (change,) = compare(tmp_path, reformatted, capsys)["changes"]
+    assert change["path"] == path and change["change"] == "modified"
+    (before,) = change["removed"]
+    (after,) = change["added"]
+    for entry in (before, after):
+        assert entry["count"] == 1
+        row = entry["record"]
+        assert row["name"] == "engine" and row["kind"] == "pin"
+        assert row["constraint"] == "==2" and row["conditional"] is True
+        assert len(row["declaration_sha256"]) == 64
+    assert before["record"]["declaration_sha256"] != after["record"]["declaration_sha256"]
+    rendered = json.dumps(change)
+    assert all(value not in rendered for value in ("python_version", "3.12", "3.13"))
+
+
+def test_marker_literal_does_not_become_an_alternative(commit_manifest, tmp_path, capsys):
+    commit_manifest("requirements.txt", b"""engine; os_name == 'posix" or os_name == "nt'\n""")
+    previous = head(tmp_path)
+    commit_manifest("requirements.txt", b'engine; os_name == "posix" or os_name == "nt"\n')
+    (change,) = compare(tmp_path, previous, capsys)["changes"]
+    (before,) = change["removed"]
+    (after,) = change["added"]
+    assert before["record"]["declaration_sha256"] != after["record"]["declaration_sha256"]
+    assert "posix" not in json.dumps(change)
+
+
 def test_cargo_reorder_keeps_value_digest(commit_manifest, tmp_path, capsys):
     commit_manifest("Cargo.toml", b'[dependencies]\nx={features=["a","b"],version="1"}')
     previous = head(tmp_path)
