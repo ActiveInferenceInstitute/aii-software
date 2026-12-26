@@ -241,8 +241,10 @@ Julia's `deps` and `compat` are separate scopes. A version bound on the
 Julia runtime can appear under `compat` without a matching `deps` entry.
 
 Conditional Python pins, ranges and unconstrained requirements also carry
-`declaration_sha256`. Their digest covers only the normalized marker as a
-JSON string, not the constraint or extras reported separately. Changing a
+`declaration_sha256`. Their digest covers the marker's ordered tokens, not
+the constraint or extras reported separately. In the compact ASCII JSON
+array, quoted values are single-element arrays and other tokens are strings.
+This preserves the boundary between literal text and syntax. Changing a
 Python version threshold produces a removed record and an added one.
 Whitespace outside marker literals and a change of quote style alone do
 not affect the digest. The digest does not evaluate the condition, and the

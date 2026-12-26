@@ -7,11 +7,11 @@ from collections.abc import Callable, Iterator
 from hashlib import sha256
 from pathlib import PurePosixPath
 
-from packaging.requirements import InvalidRequirement, Requirement
+from packaging.requirements import InvalidRequirement
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
-from .catalog import Catalog, RuntimeProfiles, describe, describe_profiled, unique_keys
+from .catalog import Catalog, RuntimeProfiles, describe, unique_keys
 from .containers import COMPOSE, DOCKER, compose, dockerfile
 from .source_pins import locked_pin
 
@@ -225,9 +225,7 @@ def interpret(
 ) -> tuple[str, list[dict]]:
     def requirement(text: str) -> dict:
         try:
-            if profiles is not None:
-                return describe_profiled(text, catalog, profiles)
-            return describe(Requirement(text), catalog)
+            return describe(text, catalog, profiles)
         except InvalidRequirement:
             return {"kind": "unsupported", "reason": "unsupported-requirement"}
 

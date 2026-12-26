@@ -229,6 +229,17 @@ def test_python_marker_changes(commit_manifest, tmp_path, capsys, path, template
     assert all(value not in rendered for value in ("python_version", "3.12", "3.13"))
 
 
+def test_marker_literal_does_not_become_an_alternative(commit_manifest, tmp_path, capsys):
+    commit_manifest("requirements.txt", b"""engine; os_name == 'posix" or os_name == "nt'\n""")
+    previous = head(tmp_path)
+    commit_manifest("requirements.txt", b'engine; os_name == "posix" or os_name == "nt"\n')
+    (change,) = compare(tmp_path, previous, capsys)["changes"]
+    (before,) = change["removed"]
+    (after,) = change["added"]
+    assert before["record"]["declaration_sha256"] != after["record"]["declaration_sha256"]
+    assert "posix" not in json.dumps(change)
+
+
 def test_cargo_reorder_keeps_value_digest(commit_manifest, tmp_path, capsys):
     commit_manifest("Cargo.toml", b'[dependencies]\nx={features=["a","b"],version="1"}')
     previous = head(tmp_path)
